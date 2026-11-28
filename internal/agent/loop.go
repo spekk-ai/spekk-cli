@@ -72,6 +72,81 @@ func formatLoopComplete(count int64) string {
 	return fmt.Sprintf("Builder loop complete. %d %s completed.", count, noun)
 }
 
+// agentStop serializes the two decisions that race in a loop that starts
+// agents: the signal handler decides to stop, and the loop decides to start
+// an agent. The loop holds launch from beginLaunch until the agent is
+// registered in active (afterStart), and never while the agent runs. Thus a
+// handler that stops the loop prevents every later start, and a handler that
+// gets launch after a start sees the agent in active.
+type agentStop struct {
+	launch   sync.Mutex
+	stopping bool
+	// started is set by afterStart. Only the loop goroutine uses it.
+	started bool
+	active  *processHolder
+}
+
+func newAgentStop() *agentStop {
+	s := &agentStop{}
+	s.active = &processHolder{afterStart: func() {
+		s.started = true
+		s.launch.Unlock()
+	}}
+	return s
+}
+
+// beginLaunch locks launch and reports whether the loop can start an agent.
+// When it returns true, the caller starts the agent with launchClaude and
+// s.active, then calls endLaunch. When it returns false, the loop stops.
+func (s *agentStop) beginLaunch() bool {
+	s.launch.Lock()
+	if s.stopping {
+		s.launch.Unlock()
+		return false
+	}
+	s.started = false
+	return true
+}
+
+// endLaunch releases launch if the agent did not start, and reports whether
+// a signal stopped the loop during the run of the agent.
+func (s *agentStop) endLaunch() bool {
+	if s.started {
+		s.launch.Lock()
+	}
+	stopping := s.stopping
+	s.launch.Unlock()
+	return stopping
+}
+
+// handle sends sig to the running agent and reports whether an agent runs.
+// If interrupt is true and an agent runs, the loop continues after the agent
+// exits. In all other cases the loop stops: no agent starts after handle.
+func (s *agentStop) handle(sig os.Signal, interrupt bool) bool {
+	s.launch.Lock()
+	defer s.launch.Unlock()
+	running := s.active.isSet()
+	if !interrupt || !running {
+		s.stopping = true
+	}
+	if running {
+		s.active.signal(sig)
+	}
+	return running
+}
+
+// exitOnNextSignal waits for one more signal on sigCh, then exits at once
+// with status 128 plus the signal number.
+func exitOnNextSignal(sigCh <-chan os.Signal) {
+	again := <-sigCh
+	colorLog(colorYellow, fmt.Sprintf("\nReceived %s again. Exiting now.", again))
+	code := 1
+	if n, ok := again.(syscall.Signal); ok {
+		code = 128 + int(n)
+	}
+	os.Exit(code)
+}
+
 // RunBuilderLoop runs the continuous builder loop.
 func RunBuilderLoop(installDir string, exitWhenDone bool) {
 	colorLog(colorCyan, "Starting Builder Loop...")
@@ -81,15 +156,7 @@ func RunBuilderLoop(installDir string, exitWhenDone bool) {
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 	defer signal.Stop(sigCh)
-	// launch serializes the two decisions that race: the signal handler
-	// decides to exit, and the loop decides to start a builder agent. The
-	// loop holds launch from its check of exiting until the agent is
-	// registered in active (afterStart), and never while the agent runs.
-	// Thus a handler that sets exiting stops every later launch, and a
-	// handler that takes launch after a start sees the agent in active.
-	var launch sync.Mutex
-	var exiting bool
-	active := &processHolder{afterStart: launch.Unlock}
+	stop := newAgentStop()
 	// steps is locked while the loop runs a child other than the builder
 	// agent: spekk next, or the git commands of the commit step. When the
 	// loop exits on a signal, it locks steps first, so it does not exit
@@ -104,33 +171,21 @@ func RunBuilderLoop(installDir string, exitWhenDone bool) {
 	}
 	go func() {
 		for sig := range sigCh {
-			launch.Lock()
-			if sig == syscall.SIGINT && active.isSet() {
-				launch.Unlock()
-				colorLog(colorYellow, "\nInterrupting current build...")
-				active.signal(sig)
-				continue
-			}
-			exiting = true
-			if active.isSet() {
+			interrupt := sig == syscall.SIGINT
+			if stop.handle(sig, interrupt) {
+				if interrupt {
+					colorLog(colorYellow, "\nInterrupting current build...")
+					continue
+				}
 				// SIGTERM during a build: the agent stops first. The loop
-				// sees exiting when launchClaude returns, and exits there
+				// sees the stop when launchClaude returns, and exits there
 				// without the commit step.
-				launch.Unlock()
 				colorLog(colorYellow, fmt.Sprintf("\nReceived %s. Stopping the builder agent and waiting for it to exit...", sig))
-				active.signal(sig)
 			} else {
-				launch.Unlock()
 				colorLog(colorYellow, fmt.Sprintf("\nReceived %s. Exiting gracefully...", sig))
 				go exitAfterSteps()
 			}
-			again := <-sigCh
-			colorLog(colorYellow, fmt.Sprintf("\nReceived %s again. Exiting now.", again))
-			code := 1
-			if n, ok := again.(syscall.Signal); ok {
-				code = 128 + int(n)
-			}
-			os.Exit(code)
+			exitOnNextSignal(sigCh)
 		}
 	}()
 
@@ -197,30 +252,24 @@ func RunBuilderLoop(installDir string, exitWhenDone bool) {
 			os.Exit(1)
 		}
 
-		// launchClaude calls active.afterStart, which unlocks launch, when
-		// the agent is registered. If the start fails, launch stays locked
-		// and the loop exits below.
-		launch.Lock()
-		if exiting {
-			launch.Unlock()
+		if !stop.beginLaunch() {
 			exitAfterSteps()
 		}
 		success, launchErr := launchClaude(
 			[]string{"--dangerously-skip-permissions", message},
-			active,
+			stop.active,
 		)
 
+		// If the start fails, the loop exits before endLaunch, so a signal
+		// cannot make it exit 0 at the same time.
 		if launchErr != nil {
 			colorLog(colorRed, "Builder agent failed: "+launchErr.Error())
 			os.Exit(1)
 		}
 
-		// A SIGTERM during the build sets exiting before the agent exits.
+		// A SIGTERM during the build stops the loop before the agent exits.
 		// The interrupted build is not counted and not committed.
-		launch.Lock()
-		stop := exiting
-		launch.Unlock()
-		if stop {
+		if stop.endLaunch() {
 			colorLog(colorYellow, "Builder agent stopped")
 			exitAfterSteps()
 		}
@@ -261,8 +310,16 @@ func RunCoachLoop(installDir string) {
 
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
+	stop := newAgentStop()
 	go func() {
 		sig := <-sigCh
+		// SIGTERM during a session: the agent stops first. The loop sees
+		// the stop when launchClaude returns, and exits there without the
+		// commit step. SIGINT exits at once, as before.
+		if sig == syscall.SIGTERM && stop.handle(sig, false) {
+			colorLog(colorYellow, fmt.Sprintf("\nReceived %s. Stopping the coach agent and waiting for it to exit...", sig))
+			exitOnNextSignal(sigCh)
+		}
 		colorLog(colorYellow, fmt.Sprintf("\nReceived %s. Exiting gracefully...", sig))
 		os.Exit(0)
 	}()
@@ -286,14 +343,23 @@ func RunCoachLoop(installDir string) {
 			os.Exit(1)
 		}
 
+		if !stop.beginLaunch() {
+			// The signal handler exits the process.
+			select {}
+		}
 		success, launchErr := launchClaude(
 			[]string{"--dangerously-skip-permissions", message},
-			nil,
+			stop.active,
 		)
 
 		if launchErr != nil {
 			colorLog(colorRed, "Coach agent failed: "+launchErr.Error())
 			os.Exit(1)
+		}
+
+		if stop.endLaunch() {
+			colorLog(colorYellow, "Coach agent stopped")
+			os.Exit(0)
 		}
 
 		if success {
