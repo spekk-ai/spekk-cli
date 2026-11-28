@@ -355,17 +355,39 @@ func RunBuilder(args []string, installDir string) {
 		return
 	}
 
-	// Non-interactive modes: manage SIGINT
-	active := &processHolder{}
+	// Non-interactive modes: manage SIGINT. Continuous mode also manages
+	// SIGTERM during a build.
+	stop := newAgentStop()
 	var completed atomic.Int64
 
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT)
+	if !cfg.Once {
+		signal.Notify(sigCh, syscall.SIGTERM)
+	}
 	go func() {
-		for range sigCh {
-			if active.isSet() {
+		for sig := range sigCh {
+			if sig == syscall.SIGTERM {
+				if stop.handle(sig, false) {
+					// The loop sees the stop when launchClaude returns, and
+					// exits there.
+					colorLog(colorYellow, fmt.Sprintf("\nReceived %s. Stopping the builder agent and waiting for it to exit...", sig))
+					exitOnNextSignal(sigCh)
+				}
+				// No agent runs: SIGTERM ends the process, as before.
+				signal.Reset(syscall.SIGTERM)
+				p, err := os.FindProcess(os.Getpid())
+				if err == nil {
+					err = p.Signal(sig)
+				}
+				if err != nil {
+					colorLog(colorRed, "Cannot end on SIGTERM: "+err.Error())
+					os.Exit(128 + int(syscall.SIGTERM))
+				}
+				select {}
+			}
+			if stop.handle(sig, true) {
 				colorLog(colorYellow, "\nInterrupting current build...")
-				active.signal(syscall.SIGINT)
 			} else {
 				colorLog(colorYellow, "\nReceived SIGINT. Exiting gracefully...")
 				if !cfg.Once {
@@ -504,10 +526,19 @@ func RunBuilder(args []string, installDir string) {
 			message = override + message
 		}
 
+		if !stop.beginLaunch() {
+			// The signal handler ends the process.
+			select {}
+		}
 		success, launchErr := launchClaude(
 			[]string{"--dangerously-skip-permissions", message},
-			active,
+			stop.active,
 		)
+		if stop.endLaunch() {
+			colorLog(colorYellow, "Builder agent stopped")
+			colorLog(colorGreen, formatLoopComplete(completed.Load()))
+			os.Exit(0)
+		}
 
 		if launchErr != nil {
 			colorLog(colorRed, "Build failed: "+launchErr.Error())

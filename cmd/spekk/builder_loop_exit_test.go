@@ -380,179 +380,201 @@ func TestLoopBuilderSignalDuringNextStartsNoAgent(t *testing.T) {
 	}
 }
 
-// SIGTERM that reaches only the loop during a build must stop the builder
-// agent before the loop exits. Before the fix the loop exited at once with
-// status 0, and the agent kept running and writing to the repository. The
-// fake agent exits 0, so a count of 1 would show that the loop counted the
-// interrupted build.
+// SIGTERM that reaches only the loop during a build must stop the agent
+// before the loop exits. Before the fix each command exited at once (status
+// 0, or 143 for spekk builder), and the agent kept running and writing to
+// the repository. The fake agent exits 0, so a count of 1 would show that
+// the loop counted the interrupted build.
 func TestLoopBuilderSigtermDuringBuildWaitsForAgent(t *testing.T) {
 	bin := buildBuilderLoopCLI(t)
-	// second is the signal that the test sends while the loop waits for the
-	// agent. nil sends none: the agent exits and the loop exits 0.
-	for _, second := range []os.Signal{nil, os.Interrupt, syscall.SIGTERM} {
-		name := "agent exits"
-		if second != nil {
-			name = "second " + second.String()
-		}
-		t.Run(name, func(t *testing.T) {
-			dir := builderLoopFixture(t, true)
-			fakeDir := t.TempDir()
-			pidFile := filepath.Join(fakeDir, "agent_pid")
-			termFile := filepath.Join(fakeDir, "agent_term")
-			release := filepath.Join(fakeDir, "release")
-			doneFile := filepath.Join(fakeDir, "agent_done")
-			// The fake agent leaves a change, then waits. On SIGTERM it
-			// records the signal and waits until the test releases it (5 s
-			// at most), so the loop must wait for it. It prints AGENT_DONE
-			// just before it exits, so the output order shows whether the
-			// loop waited.
-			fake := `#!/bin/sh
+	commands := []struct {
+		args []string
+		// launch is the line that the command prints for each agent start,
+		// and commit is the first line of its commit step ("" if none).
+		launch, commit, complete string
+	}{
+		{[]string{"loop", "builder"}, "Launching Builder Agent...", "Committing changes...", "Builder loop complete. 0 assertions completed."},
+		{[]string{"builder"}, "Launching Claude Code Builder Agent...", "", "Builder loop complete. 0 assertions completed."},
+		{[]string{"loop", "coach"}, "Launching Coach Agent...", "Checking for new specs to commit...", ""},
+	}
+	for _, c := range commands {
+		t.Run(strings.Join(c.args, " "), func(t *testing.T) {
+			// second is the signal that the test sends while the loop waits
+			// for the agent. nil sends none: the agent exits and the loop
+			// exits 0.
+			for _, second := range []os.Signal{nil, os.Interrupt, syscall.SIGTERM} {
+				name := "agent exits"
+				if second != nil {
+					name = "second " + second.String()
+				}
+				t.Run(name, func(t *testing.T) {
+					sigtermDuringBuild(t, bin, c.args, c.launch, c.commit, c.complete, second)
+				})
+			}
+		})
+	}
+}
+
+// sigtermDuringBuild sends SIGTERM to the command while its fake agent
+// runs, and then the second signal (if not nil).
+func sigtermDuringBuild(t *testing.T, bin string, args []string, launch, commit, complete string, second os.Signal) {
+	dir := builderLoopFixture(t, true)
+	fakeDir := t.TempDir()
+	pidFile := filepath.Join(fakeDir, "agent_pid")
+	termFile := filepath.Join(fakeDir, "agent_term")
+	release := filepath.Join(fakeDir, "release")
+	doneFile := filepath.Join(fakeDir, "agent_done")
+	// The fake agent leaves a change, then waits. On SIGTERM it
+	// records the signal and waits until the test releases it (5 s
+	// at most), so the loop must wait for it. It prints AGENT_DONE
+	// just before it exits, so the output order shows whether the
+	// loop waited.
+	fake := `#!/bin/sh
 trap 'printf term > "$AGENT_TERM"; i=0; while [ ! -e "$RELEASE" ] && [ $i -lt 100 ]; do sleep 0.05; i=$((i+1)); done; printf done > "$AGENT_DONE"; printf "AGENT_DONE\n"; exit 0' TERM
 printf '%s' "$$" > "$AGENT_PID"
-printf partial > partial.txt
+printf partial > specs/partial.txt
 printf 'AGENT_READY\n'
 i=0
 while [ $i -lt 100 ]; do sleep 0.05; i=$((i+1)); done
 exit 1
 `
-			if err := os.WriteFile(filepath.Join(fakeDir, "claude"), []byte(fake), 0o755); err != nil {
-				t.Fatal(err)
+	if err := os.WriteFile(filepath.Join(fakeDir, "claude"), []byte(fake), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// agentGone is true when the test saw that the agent PID no
+	// longer exists. The PID can then belong to another process, so
+	// the cleanup must not kill it.
+	agentGone := false
+	t.Cleanup(func() {
+		// Release an agent that a defective loop left behind, so it
+		// does not write to dir while t.TempDir removes it.
+		_ = os.WriteFile(release, nil, 0o644)
+		if agentGone {
+			return
+		}
+		if data, err := os.ReadFile(pidFile); err == nil {
+			if pid, err := strconv.Atoi(string(data)); err == nil {
+				_ = syscall.Kill(pid, syscall.SIGKILL)
 			}
-			// agentGone is true when the test saw that the agent PID no
-			// longer exists. The PID can then belong to another process, so
-			// the cleanup must not kill it.
-			agentGone := false
-			t.Cleanup(func() {
-				// Release an agent that a defective loop left behind, so it
-				// does not write to dir while t.TempDir removes it.
-				_ = os.WriteFile(release, nil, 0o644)
-				if agentGone {
-					return
-				}
-				if data, err := os.ReadFile(pidFile); err == nil {
-					if pid, err := strconv.Atoi(string(data)); err == nil {
-						_ = syscall.Kill(pid, syscall.SIGKILL)
-					}
-				}
-			})
-			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-			defer cancel()
-			cmd := exec.CommandContext(ctx, bin, "loop", "builder")
-			cmd.Dir = dir
-			cmd.Env = append(os.Environ(), "PATH="+fakeDir+string(os.PathListSeparator)+os.Getenv("PATH"), "AGENT_PID="+pidFile, "AGENT_TERM="+termFile, "RELEASE="+release, "AGENT_DONE="+doneFile)
-			stdout, err := cmd.StdoutPipe()
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := cmd.Start(); err != nil {
-				t.Fatal(err)
-			}
-			lines := make(chan string)
-			go func() {
-				scanner := bufio.NewScanner(stdout)
-				for scanner.Scan() {
-					lines <- scanner.Text()
-				}
-				close(lines)
-			}()
-			var output strings.Builder
-			// next returns the next output line; ok is false at the end.
-			next := func() (string, bool) {
-				select {
-				case line, ok := <-lines:
-					output.WriteString(line + "\n")
-					return line, ok
-				case <-ctx.Done():
-					t.Fatalf("loop timed out:\n%s", output.String())
-					return "", false
-				}
-			}
-			for {
-				line, ok := next()
-				if !ok {
-					t.Fatalf("loop exited before the agent started:\n%s", output.String())
-				}
-				if strings.Contains(line, "AGENT_READY") {
-					break
-				}
-			}
-			if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
-				t.Fatal(err)
-			}
-			for {
-				if _, err := os.Stat(termFile); err == nil {
-					break
-				}
-				if ctx.Err() != nil {
-					t.Fatalf("builder agent did not receive SIGTERM:\n%s", output.String())
-				}
-				time.Sleep(10 * time.Millisecond)
-			}
-			if second != nil {
-				if err := cmd.Process.Signal(second); err != nil {
-					t.Fatal(err)
-				}
-			} else if err := os.WriteFile(release, nil, 0o644); err != nil {
-				t.Fatal(err)
-			}
-			if second != nil {
-				// The agent still holds the stdout pipe, so the test waits
-				// for the loop process and not for the end of its output.
-				err = cmd.Wait()
-				for range lines {
-				}
-				out := output.String()
-				want := 128 + int(second.(syscall.Signal))
-				if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != want {
-					t.Fatalf("second %s must exit %d at once: %v\n%s", second, want, err, out)
-				}
-				if _, statErr := os.Stat(doneFile); statErr == nil {
-					t.Fatalf("loop waited for the agent after the second signal:\n%s", out)
-				}
-				return
-			}
-			for {
-				if _, ok := next(); !ok {
-					break
-				}
-			}
-			err = cmd.Wait()
-			out := output.String()
-			if err != nil {
-				t.Fatalf("loop must exit 0 after the agent exits: %v\n%s", err, out)
-			}
-			// The agent holds the stdout pipe until it exits, so the test
-			// reads its AGENT_DONE line also when the loop exited first. Only
-			// the order shows that the loop waited for the agent.
-			agentDone := strings.Index(out, "AGENT_DONE")
-			complete := strings.Index(out, "Builder loop complete.")
-			if agentDone < 0 || complete < agentDone {
-				t.Fatalf("loop exited before the agent exited:\n%s", out)
-			}
-			data, err := os.ReadFile(pidFile)
-			if err != nil {
-				t.Fatal(err)
-			}
-			pid, err := strconv.Atoi(string(data))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := syscall.Kill(pid, 0); err != syscall.ESRCH {
-				t.Fatalf("builder agent %d still runs after the loop exited: %v", pid, err)
-			}
-			agentGone = true
-			if strings.Contains(out, "Committing changes...") || strings.Count(out, "Launching Builder Agent...") != 1 {
-				t.Fatalf("loop must not commit or start another agent after SIGTERM:\n%s", out)
-			}
-			log := exec.Command("git", "rev-list", "--count", "HEAD")
-			log.Dir = dir
-			if count, err := log.Output(); err != nil || strings.TrimSpace(string(count)) != "1" {
-				t.Fatalf("loop committed the interrupted build: %v %s", err, count)
-			}
-			if !strings.Contains(out, "Builder loop complete. 0 assertions completed.") {
-				t.Fatalf("count must not include the interrupted build:\n%s", out)
-			}
-		})
+		}
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "PATH="+fakeDir+string(os.PathListSeparator)+os.Getenv("PATH"), "AGENT_PID="+pidFile, "AGENT_TERM="+termFile, "RELEASE="+release, "AGENT_DONE="+doneFile)
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	lines := make(chan string)
+	go func() {
+		scanner := bufio.NewScanner(stdout)
+		for scanner.Scan() {
+			lines <- scanner.Text()
+		}
+		close(lines)
+	}()
+	var output strings.Builder
+	// next returns the next output line; ok is false at the end.
+	next := func() (string, bool) {
+		select {
+		case line, ok := <-lines:
+			output.WriteString(line + "\n")
+			return line, ok
+		case <-ctx.Done():
+			t.Fatalf("loop timed out:\n%s", output.String())
+			return "", false
+		}
+	}
+	for {
+		line, ok := next()
+		if !ok {
+			t.Fatalf("loop exited before the agent started:\n%s", output.String())
+		}
+		if strings.Contains(line, "AGENT_READY") {
+			break
+		}
+	}
+	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		if _, err := os.Stat(termFile); err == nil {
+			break
+		}
+		if ctx.Err() != nil {
+			t.Fatalf("builder agent did not receive SIGTERM:\n%s", output.String())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if second != nil {
+		if err := cmd.Process.Signal(second); err != nil {
+			t.Fatal(err)
+		}
+	} else if err := os.WriteFile(release, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if second != nil {
+		// The agent still holds the stdout pipe, so the test waits
+		// for the loop process and not for the end of its output.
+		err = cmd.Wait()
+		for range lines {
+		}
+		out := output.String()
+		want := 128 + int(second.(syscall.Signal))
+		if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != want {
+			t.Fatalf("second %s must exit %d at once: %v\n%s", second, want, err, out)
+		}
+		if _, statErr := os.Stat(doneFile); statErr == nil {
+			t.Fatalf("loop waited for the agent after the second signal:\n%s", out)
+		}
+		return
+	}
+	for {
+		if _, ok := next(); !ok {
+			break
+		}
+	}
+	err = cmd.Wait()
+	out := output.String()
+	if err != nil {
+		t.Fatalf("loop must exit 0 after the agent exits: %v\n%s", err, out)
+	}
+	// The agent holds the stdout pipe until it exits, so the test
+	// reads its AGENT_DONE line also when the loop exited first. Only
+	// the order shows that the loop waited for the agent.
+	// The loop prints its stop line after the agent exits.
+	agentDone := strings.Index(out, "AGENT_DONE")
+	stopped := strings.Index(out, "agent stopped")
+	if agentDone < 0 || stopped < agentDone {
+		t.Fatalf("loop exited before the agent exited:\n%s", out)
+	}
+	data, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(string(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Kill(pid, 0); err != syscall.ESRCH {
+		t.Fatalf("builder agent %d still runs after the loop exited: %v", pid, err)
+	}
+	agentGone = true
+	if (commit != "" && strings.Contains(out, commit)) || strings.Count(out, launch) != 1 {
+		t.Fatalf("loop must not commit or start another agent after SIGTERM:\n%s", out)
+	}
+	log := exec.Command("git", "rev-list", "--count", "HEAD")
+	log.Dir = dir
+	if count, err := log.Output(); err != nil || strings.TrimSpace(string(count)) != "1" {
+		t.Fatalf("loop committed the interrupted build: %v %s", err, count)
+	}
+	if !strings.Contains(out, complete) {
+		t.Fatalf("count must not include the interrupted build:\n%s", out)
 	}
 }
 
@@ -649,4 +671,107 @@ func runBuilderLoopCommandWithPath(bin, dir string, args []string, limit time.Du
 	}
 	out, err := cmd.CombinedOutput()
 	return string(out), err
+}
+
+// The SIGTERM fix for spekk builder and spekk loop coach must not change
+// what SIGINT does during a build, or what SIGTERM does when no agent runs.
+func TestAgentLoopSignalsKeepOldBehavior(t *testing.T) {
+	bin := buildBuilderLoopCLI(t)
+	// run starts the command with fake claude and git scripts. At each
+	// output line that contains a key of signals, it sends that signal to
+	// the command once. It returns the output and the result of Wait.
+	run := func(t *testing.T, dir string, args []string, scripts map[string]string, signals map[string]os.Signal) (string, error) {
+		t.Helper()
+		fakeDir := t.TempDir()
+		release := filepath.Join(fakeDir, "release")
+		// Release a fake agent that the command leaves behind, so it does
+		// not write to dir while t.TempDir removes it.
+		t.Cleanup(func() { _ = os.WriteFile(release, nil, 0o644) })
+		for name, script := range scripts {
+			if err := os.WriteFile(filepath.Join(fakeDir, name), []byte(script), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, bin, args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "PATH="+fakeDir+string(os.PathListSeparator)+os.Getenv("PATH"), "RELEASE="+release)
+		// Wait closes the read end of a StdoutPipe and can lose lines that
+		// are still in the pipe, so the test uses its own pipe.
+		stdout, w, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer stdout.Close()
+		cmd.Stdout = w
+		err = cmd.Start()
+		w.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var output strings.Builder
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			scanner := bufio.NewScanner(stdout)
+			for scanner.Scan() {
+				line := scanner.Text()
+				output.WriteString(line + "\n")
+				for key, sig := range signals {
+					if strings.Contains(line, key) {
+						delete(signals, key)
+						_ = cmd.Process.Signal(sig)
+					}
+				}
+			}
+		}()
+		// A fake agent that the command leaves behind holds the pipe open.
+		// The test releases it after the command exits, and then reads the
+		// output to the end.
+		err = cmd.Wait()
+		if writeErr := os.WriteFile(release, nil, 0o644); writeErr != nil {
+			t.Fatal(writeErr)
+		}
+		<-done
+		return output.String(), err
+	}
+	waitForRelease := "i=0; while [ ! -e \"$RELEASE\" ] && [ $i -lt 100 ]; do sleep 0.05; i=$((i+1)); done"
+
+	t.Run("builder SIGTERM without agent ends the process", func(t *testing.T) {
+		out, err := run(t, builderLoopFixture(t, false), []string{"builder"}, nil, map[string]os.Signal{"Waiting for new work": syscall.SIGTERM})
+		exit, ok := err.(*exec.ExitError)
+		if !ok {
+			t.Fatalf("builder must end by SIGTERM: %v\n%s", err, out)
+		}
+		if ws, ok := exit.Sys().(syscall.WaitStatus); !ok || !ws.Signaled() || ws.Signal() != syscall.SIGTERM {
+			t.Fatalf("builder must end by SIGTERM: %v\n%s", err, out)
+		}
+	})
+
+	t.Run("builder SIGINT during build continues", func(t *testing.T) {
+		claude := "#!/bin/sh\ntrap 'printf \"AGENT_INT\\n\"; exit 130' INT\nprintf 'AGENT_READY\\n'\n" + waitForRelease + "\nexit 1\n"
+		out, err := run(t, builderLoopFixture(t, true), []string{"builder"}, map[string]string{"claude": claude}, map[string]os.Signal{"AGENT_READY": os.Interrupt, "Checking for more work": os.Interrupt})
+		if err != nil || !strings.Contains(out, "AGENT_INT") || !strings.Contains(out, "Build did not succeed.") || !strings.Contains(out, "Builder loop complete. 0 assertions completed.") {
+			t.Fatalf("Ctrl+C must go to the agent, and the loop must continue: %v\n%s", err, out)
+		}
+	})
+
+	t.Run("coach SIGINT during session exits at once", func(t *testing.T) {
+		claude := "#!/bin/sh\nprintf 'AGENT_READY\\n'\n" + waitForRelease + "\nexit 0\n"
+		out, err := run(t, builderLoopFixture(t, false), []string{"loop", "coach"}, map[string]string{"claude": claude}, map[string]os.Signal{"AGENT_READY": os.Interrupt})
+		if err != nil || !strings.Contains(out, "Exiting gracefully") || strings.Contains(out, "agent stopped") {
+			t.Fatalf("coach loop must exit 0 at once on SIGINT: %v\n%s", err, out)
+		}
+	})
+
+	t.Run("coach SIGTERM without agent exits at once", func(t *testing.T) {
+		// The fake git writes nothing, so a git command that the loop
+		// leaves behind cannot write to the test directory.
+		scripts := map[string]string{"claude": "#!/bin/sh\nexit 0\n", "git": "#!/bin/sh\nexit 0\n"}
+		out, err := run(t, builderLoopFixture(t, false), []string{"loop", "coach"}, scripts, map[string]os.Signal{"Checking for new specs to commit": syscall.SIGTERM})
+		if err != nil || !strings.Contains(out, "Exiting gracefully") || strings.Contains(out, "agent stopped") {
+			t.Fatalf("coach loop must exit 0 at once on SIGTERM without an agent: %v\n%s", err, out)
+		}
+	})
 }
