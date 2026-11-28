@@ -679,11 +679,14 @@ func TestAgentLoopSignalsKeepOldBehavior(t *testing.T) {
 	bin := buildBuilderLoopCLI(t)
 	// run starts the command with fake claude and git scripts. At each
 	// output line that contains a key of signals, it sends that signal to
-	// the command once. It returns the output and the result of Wait.
-	run := func(t *testing.T, dir string, args []string, scripts map[string]string, signals map[string]os.Signal) (string, error) {
+	// the command once. If waitStarted is true, it sends each signal only
+	// after a fake script has created the file $STARTED. It returns the
+	// output and the result of Wait.
+	run := func(t *testing.T, dir string, args []string, scripts map[string]string, signals map[string]os.Signal, waitStarted bool) (string, error) {
 		t.Helper()
 		fakeDir := t.TempDir()
 		release := filepath.Join(fakeDir, "release")
+		started := filepath.Join(fakeDir, "started")
 		// Release a fake agent that the command leaves behind, so it does
 		// not write to dir while t.TempDir removes it.
 		t.Cleanup(func() { _ = os.WriteFile(release, nil, 0o644) })
@@ -696,7 +699,7 @@ func TestAgentLoopSignalsKeepOldBehavior(t *testing.T) {
 		defer cancel()
 		cmd := exec.CommandContext(ctx, bin, args...)
 		cmd.Dir = dir
-		cmd.Env = append(os.Environ(), "PATH="+fakeDir+string(os.PathListSeparator)+os.Getenv("PATH"), "RELEASE="+release)
+		cmd.Env = append(os.Environ(), "PATH="+fakeDir+string(os.PathListSeparator)+os.Getenv("PATH"), "RELEASE="+release, "STARTED="+started)
 		// Wait closes the read end of a StdoutPipe and can lose lines that
 		// are still in the pipe, so the test uses its own pipe.
 		stdout, w, err := os.Pipe()
@@ -721,6 +724,12 @@ func TestAgentLoopSignalsKeepOldBehavior(t *testing.T) {
 				for key, sig := range signals {
 					if strings.Contains(line, key) {
 						delete(signals, key)
+						for waitStarted && ctx.Err() == nil {
+							if _, err := os.Stat(started); err == nil {
+								break
+							}
+							time.Sleep(10 * time.Millisecond)
+						}
 						_ = cmd.Process.Signal(sig)
 					}
 				}
@@ -739,7 +748,7 @@ func TestAgentLoopSignalsKeepOldBehavior(t *testing.T) {
 	waitForRelease := "i=0; while [ ! -e \"$RELEASE\" ] && [ $i -lt 100 ]; do sleep 0.05; i=$((i+1)); done"
 
 	t.Run("builder SIGTERM without agent ends the process", func(t *testing.T) {
-		out, err := run(t, builderLoopFixture(t, false), []string{"builder"}, nil, map[string]os.Signal{"Waiting for new work": syscall.SIGTERM})
+		out, err := run(t, builderLoopFixture(t, false), []string{"builder"}, nil, map[string]os.Signal{"Waiting for new work": syscall.SIGTERM}, false)
 		exit, ok := err.(*exec.ExitError)
 		if !ok {
 			t.Fatalf("builder must end by SIGTERM: %v\n%s", err, out)
@@ -750,8 +759,11 @@ func TestAgentLoopSignalsKeepOldBehavior(t *testing.T) {
 	})
 
 	t.Run("builder SIGINT during build continues", func(t *testing.T) {
-		claude := "#!/bin/sh\ntrap 'printf \"AGENT_INT\\n\"; exit 130' INT\nprintf 'AGENT_READY\\n'\n" + waitForRelease + "\nexit 1\n"
-		out, err := run(t, builderLoopFixture(t, true), []string{"builder"}, map[string]string{"claude": claude}, map[string]os.Signal{"AGENT_READY": os.Interrupt, "Checking for more work": os.Interrupt})
+		// On SIGINT the fake agent sets the assertion to done, so the loop
+		// has no work after the build and starts no other agent. The second
+		// SIGINT then reaches a loop that only waits for work.
+		claude := "#!/bin/sh\ntrap 'f=specs/sample/assertions/work.md; sed \"s/status: not_started/status: done/\" \"$f\" > \"$f.tmp\" && mv \"$f.tmp\" \"$f\"; printf \"AGENT_INT\\n\"; exit 130' INT\nprintf 'AGENT_READY\\n'\n" + waitForRelease + "\nexit 1\n"
+		out, err := run(t, builderLoopFixture(t, true), []string{"builder"}, map[string]string{"claude": claude}, map[string]os.Signal{"AGENT_READY": os.Interrupt, "Waiting for new work": os.Interrupt}, false)
 		if err != nil || !strings.Contains(out, "AGENT_INT") || !strings.Contains(out, "Build did not succeed.") || !strings.Contains(out, "Builder loop complete. 0 assertions completed.") {
 			t.Fatalf("Ctrl+C must go to the agent, and the loop must continue: %v\n%s", err, out)
 		}
@@ -759,17 +771,20 @@ func TestAgentLoopSignalsKeepOldBehavior(t *testing.T) {
 
 	t.Run("coach SIGINT during session exits at once", func(t *testing.T) {
 		claude := "#!/bin/sh\nprintf 'AGENT_READY\\n'\n" + waitForRelease + "\nexit 0\n"
-		out, err := run(t, builderLoopFixture(t, false), []string{"loop", "coach"}, map[string]string{"claude": claude}, map[string]os.Signal{"AGENT_READY": os.Interrupt})
+		out, err := run(t, builderLoopFixture(t, false), []string{"loop", "coach"}, map[string]string{"claude": claude}, map[string]os.Signal{"AGENT_READY": os.Interrupt}, false)
 		if err != nil || !strings.Contains(out, "Exiting gracefully") || strings.Contains(out, "agent stopped") {
 			t.Fatalf("coach loop must exit 0 at once on SIGINT: %v\n%s", err, out)
 		}
 	})
 
 	t.Run("coach SIGTERM without agent exits at once", func(t *testing.T) {
-		// The fake git writes nothing, so a git command that the loop
-		// leaves behind cannot write to the test directory.
-		scripts := map[string]string{"claude": "#!/bin/sh\nexit 0\n", "git": "#!/bin/sh\nexit 0\n"}
-		out, err := run(t, builderLoopFixture(t, false), []string{"loop", "coach"}, scripts, map[string]os.Signal{"Checking for new specs to commit": syscall.SIGTERM})
+		// The fake git records its start and waits until run releases it
+		// after the loop exits. Thus SIGTERM arrives while git runs, and the
+		// loop cannot start a coach agent before the signal. The fake git
+		// writes nothing, so a git command that the loop leaves behind
+		// cannot write to the test directory.
+		scripts := map[string]string{"claude": "#!/bin/sh\nexit 0\n", "git": "#!/bin/sh\n: > \"$STARTED\"\n" + waitForRelease + "\nexit 0\n"}
+		out, err := run(t, builderLoopFixture(t, false), []string{"loop", "coach"}, scripts, map[string]os.Signal{"Checking for new specs to commit": syscall.SIGTERM}, true)
 		if err != nil || !strings.Contains(out, "Exiting gracefully") || strings.Contains(out, "agent stopped") {
 			t.Fatalf("coach loop must exit 0 at once on SIGTERM without an agent: %v\n%s", err, out)
 		}
