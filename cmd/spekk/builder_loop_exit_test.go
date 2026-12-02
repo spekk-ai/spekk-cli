@@ -499,8 +499,10 @@ exit $rc
 	err = cmd.Wait()
 	out := output.String()
 	_, doneErr := os.Stat(gitDone)
-	if data, _ := os.ReadFile(starts); string(data) != "x" || strings.Count(out, "Launching Coach Agent...") != 1 {
-		t.Fatalf("a coach agent started after %s:\n%s", sig, out)
+	// Count real agent starts, not the launch line: the loop can print
+	// that line before its launch gate refuses the start.
+	if data, _ := os.ReadFile(starts); string(data) != "x" {
+		t.Fatalf("a coach agent started after %s (starts %q):\n%s", sig, data, out)
 	}
 	if second != nil {
 		want := 128 + int(second.(syscall.Signal))
