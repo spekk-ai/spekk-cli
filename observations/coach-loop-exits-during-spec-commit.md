@@ -2,8 +2,8 @@
 slug: coach-loop-exits-during-spec-commit
 type: missing_capability
 severity: medium
-status: open
-created: 2026-12-02T12:00:00Z
+status: resolved
+created: 2026-12-02T20:01:33Z
 announced: 2026-12-02T20:02:41Z
 affected:
   - internal/agent/loop.go
@@ -29,4 +29,4 @@ A supervisor that stops `spekk loop coach` with SIGTERM between sessions can sto
 
 ## Recommendation
 
-State that `spekk loop coach` waits for its spec commit step before it exits on SIGINT or SIGTERM, with the same second-signal escape as the builder loop. The remedy commit adds that criterion to `coach-loop-sigterm-during-session` and narrows "exits at once" to the cases where no child runs. A person should confirm that this is the intended behavior before the builder implements it.
+State that `spekk loop coach` waits for its spec commit step before it exits on SIGINT or SIGTERM, with the same second-signal escape as the builder loop. The remedy commit adds the assertion `coach-loop-interrupt-waits-for-git` for that criterion, and narrows "exits at once" in `coach-loop-sigterm-during-session` to the cases where no child runs. A person should confirm that this is the intended behavior before the builder implements it.

@@ -1,9 +1,9 @@
 ---
 id: coach-loop-interrupt-waits-for-git
 parent: builder-cli-flags
-created: 2026-12-02T12:00:00Z
+created: 2026-12-02T20:01:57Z
 priority: 1
-status: not_started
+status: done
 ---
 
 # The coach loop exits only after its spec commit step
@@ -19,3 +19,5 @@ This guarantee applies when the signal reaches only the loop process (for exampl
 - A second SIGINT or SIGTERM that arrives while the loop waits for the step exits the loop at once, with status 128 plus the signal number (130 for SIGINT, 143 for SIGTERM).
 - A signal that arrives while no child runs (for example, during the pause between sessions) exits at once with status 0, as before.
 - SIGTERM during a coach session behaves as `coach-loop-sigterm-during-session` says.
+
+**Tests:** cmd/spekk/builder_loop_exit_test.go (TestLoopCoachSignalDuringCommitWaitsForGit, TestAgentLoopSignalsKeepOldBehavior/coach_SIGTERM_without_agent_exits_at_once)

@@ -380,6 +380,151 @@ func TestLoopBuilderSignalDuringNextStartsNoAgent(t *testing.T) {
 	}
 }
 
+// A signal that reaches only the coach loop during its spec commit step must
+// not let the loop exit while git writes to the repository. Before the fix
+// the loop exited at once with status 0 and left git add and git commit
+// running.
+func TestLoopCoachSignalDuringCommitWaitsForGit(t *testing.T) {
+	bin := buildBuilderLoopCLI(t)
+	realGit, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// other is the second signal for each first signal, so both exit
+	// statuses (130 and 143) are checked.
+	other := map[os.Signal]os.Signal{os.Interrupt: syscall.SIGTERM, syscall.SIGTERM: os.Interrupt}
+	for _, sig := range []os.Signal{os.Interrupt, syscall.SIGTERM} {
+		// second is the signal that the test sends while the loop waits
+		// for git. nil sends none: git finishes and the loop exits 0.
+		for _, second := range []os.Signal{nil, other[sig]} {
+			name := sig.String() + "/git finishes"
+			if second != nil {
+				name = sig.String() + "/second " + second.String()
+			}
+			t.Run(name, func(t *testing.T) {
+				coachSignalDuringCommit(t, bin, realGit, sig, second)
+			})
+		}
+	}
+}
+
+func coachSignalDuringCommit(t *testing.T, bin, realGit string, sig, second os.Signal) {
+	dir := builderLoopFixture(t, false)
+	fakeDir := t.TempDir()
+	starts := filepath.Join(fakeDir, "agent_starts")
+	addStarted := filepath.Join(fakeDir, "add_started")
+	gitPid := filepath.Join(fakeDir, "git_pid")
+	release := filepath.Join(fakeDir, "release")
+	gitDone := filepath.Join(fakeDir, "git_done")
+	// The fake coach agent writes a spec and exits. The git wrapper records
+	// its PID and the start of git add, then waits until the test releases
+	// it (5 s at most). It records when git commit exits.
+	files := map[string]string{
+		"claude": "#!/bin/sh\nprintf x >> \"$AGENT_STARTS\"\nprintf spec > specs/new.md\nexit 0\n",
+		"git": `#!/bin/sh
+if [ "$1" = add ]; then
+  printf '%s' "$$" > "$GIT_PID"
+  : > "$ADD_STARTED"
+  i=0; while [ ! -e "$RELEASE" ] && [ $i -lt 100 ]; do sleep 0.05; i=$((i+1)); done
+fi
+"$REAL_GIT" "$@"
+rc=$?
+[ "$1" = commit ] && printf done > "$GIT_DONE"
+exit $rc
+`,
+	}
+	for name, script := range files {
+		if err := os.WriteFile(filepath.Join(fakeDir, name), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Stop a git wrapper that a second signal left behind, so it does not
+	// write to dir while t.TempDir removes it. It cannot have exited: the
+	// test did not release it, and its wait is longer than the test.
+	t.Cleanup(func() {
+		if second == nil {
+			return
+		}
+		if data, err := os.ReadFile(gitPid); err == nil {
+			if pid, err := strconv.Atoi(string(data)); err == nil {
+				_ = syscall.Kill(pid, syscall.SIGKILL)
+			}
+		}
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bin, "loop", "coach")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "PATH="+fakeDir+string(os.PathListSeparator)+os.Getenv("PATH"), "REAL_GIT="+realGit, "AGENT_STARTS="+starts, "ADD_STARTED="+addStarted, "GIT_PID="+gitPid, "RELEASE="+release, "GIT_DONE="+gitDone)
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		if _, err := os.Stat(addStarted); err == nil {
+			break
+		}
+		if ctx.Err() != nil {
+			t.Fatal("the commit step did not start git add")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := cmd.Process.Signal(sig); err != nil {
+		t.Fatal(err)
+	}
+	// The test sends the second signal, or releases git, only after the
+	// loop reports that it handles the first signal.
+	var output strings.Builder
+	scanner := bufio.NewScanner(stdout)
+	for scanner.Scan() {
+		line := scanner.Text()
+		output.WriteString(line + "\n")
+		if !strings.Contains(line, "Exiting gracefully") {
+			continue
+		}
+		if second != nil {
+			if err := cmd.Process.Signal(second); err != nil {
+				t.Fatal(err)
+			}
+		} else if err := os.WriteFile(release, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		t.Fatal(err)
+	}
+	err = cmd.Wait()
+	out := output.String()
+	_, doneErr := os.Stat(gitDone)
+	if data, _ := os.ReadFile(starts); string(data) != "x" || strings.Count(out, "Launching Coach Agent...") != 1 {
+		t.Fatalf("a coach agent started after %s:\n%s", sig, out)
+	}
+	if second != nil {
+		want := 128 + int(second.(syscall.Signal))
+		if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != want {
+			t.Fatalf("second %s must exit %d at once: %v\n%s", second, want, err, out)
+		}
+		if doneErr == nil {
+			t.Fatalf("loop waited for git after the second signal:\n%s", out)
+		}
+		return
+	}
+	if err != nil {
+		t.Fatalf("loop must exit 0 after the commit step: %v\n%s", err, out)
+	}
+	if doneErr != nil {
+		t.Fatalf("loop exited before the commit step finished: %v\n%s", doneErr, out)
+	}
+	show := exec.Command("git", "show", "HEAD:specs/new.md")
+	show.Dir = dir
+	if data, err := show.CombinedOutput(); err != nil || string(data) != "spec" {
+		t.Fatalf("commit step did not complete: %v\n%s\n%s", err, data, out)
+	}
+}
+
 // SIGTERM that reaches only the loop during a build must stop the agent
 // before the loop exits. Before the fix each command exited at once (status
 // 0, or 143 for spekk builder), and the agent kept running and writing to
@@ -679,14 +824,11 @@ func TestAgentLoopSignalsKeepOldBehavior(t *testing.T) {
 	bin := buildBuilderLoopCLI(t)
 	// run starts the command with fake claude and git scripts. At each
 	// output line that contains a key of signals, it sends that signal to
-	// the command once. If waitStarted is true, it sends each signal only
-	// after a fake script has created the file $STARTED. It returns the
-	// output and the result of Wait.
-	run := func(t *testing.T, dir string, args []string, scripts map[string]string, signals map[string]os.Signal, waitStarted bool) (string, error) {
+	// the command once. It returns the output and the result of Wait.
+	run := func(t *testing.T, dir string, args []string, scripts map[string]string, signals map[string]os.Signal) (string, error) {
 		t.Helper()
 		fakeDir := t.TempDir()
 		release := filepath.Join(fakeDir, "release")
-		started := filepath.Join(fakeDir, "started")
 		// Release a fake agent that the command leaves behind, so it does
 		// not write to dir while t.TempDir removes it.
 		t.Cleanup(func() { _ = os.WriteFile(release, nil, 0o644) })
@@ -699,7 +841,7 @@ func TestAgentLoopSignalsKeepOldBehavior(t *testing.T) {
 		defer cancel()
 		cmd := exec.CommandContext(ctx, bin, args...)
 		cmd.Dir = dir
-		cmd.Env = append(os.Environ(), "PATH="+fakeDir+string(os.PathListSeparator)+os.Getenv("PATH"), "RELEASE="+release, "STARTED="+started)
+		cmd.Env = append(os.Environ(), "PATH="+fakeDir+string(os.PathListSeparator)+os.Getenv("PATH"), "RELEASE="+release)
 		// Wait closes the read end of a StdoutPipe and can lose lines that
 		// are still in the pipe, so the test uses its own pipe.
 		stdout, w, err := os.Pipe()
@@ -724,12 +866,6 @@ func TestAgentLoopSignalsKeepOldBehavior(t *testing.T) {
 				for key, sig := range signals {
 					if strings.Contains(line, key) {
 						delete(signals, key)
-						for waitStarted && ctx.Err() == nil {
-							if _, err := os.Stat(started); err == nil {
-								break
-							}
-							time.Sleep(10 * time.Millisecond)
-						}
 						_ = cmd.Process.Signal(sig)
 					}
 				}
@@ -748,7 +884,7 @@ func TestAgentLoopSignalsKeepOldBehavior(t *testing.T) {
 	waitForRelease := "i=0; while [ ! -e \"$RELEASE\" ] && [ $i -lt 100 ]; do sleep 0.05; i=$((i+1)); done"
 
 	t.Run("builder SIGTERM without agent ends the process", func(t *testing.T) {
-		out, err := run(t, builderLoopFixture(t, false), []string{"builder"}, nil, map[string]os.Signal{"Waiting for new work": syscall.SIGTERM}, false)
+		out, err := run(t, builderLoopFixture(t, false), []string{"builder"}, nil, map[string]os.Signal{"Waiting for new work": syscall.SIGTERM})
 		exit, ok := err.(*exec.ExitError)
 		if !ok {
 			t.Fatalf("builder must end by SIGTERM: %v\n%s", err, out)
@@ -763,7 +899,7 @@ func TestAgentLoopSignalsKeepOldBehavior(t *testing.T) {
 		// has no work after the build and starts no other agent. The second
 		// SIGINT then reaches a loop that only waits for work.
 		claude := "#!/bin/sh\ntrap 'f=specs/sample/assertions/work.md; sed \"s/status: not_started/status: done/\" \"$f\" > \"$f.tmp\" && mv \"$f.tmp\" \"$f\"; printf \"AGENT_INT\\n\"; exit 130' INT\nprintf 'AGENT_READY\\n'\n" + waitForRelease + "\nexit 1\n"
-		out, err := run(t, builderLoopFixture(t, true), []string{"builder"}, map[string]string{"claude": claude}, map[string]os.Signal{"AGENT_READY": os.Interrupt, "Waiting for new work": os.Interrupt}, false)
+		out, err := run(t, builderLoopFixture(t, true), []string{"builder"}, map[string]string{"claude": claude}, map[string]os.Signal{"AGENT_READY": os.Interrupt, "Waiting for new work": os.Interrupt})
 		if err != nil || !strings.Contains(out, "AGENT_INT") || !strings.Contains(out, "Build did not succeed.") || !strings.Contains(out, "Builder loop complete. 0 assertions completed.") {
 			t.Fatalf("Ctrl+C must go to the agent, and the loop must continue: %v\n%s", err, out)
 		}
@@ -771,20 +907,19 @@ func TestAgentLoopSignalsKeepOldBehavior(t *testing.T) {
 
 	t.Run("coach SIGINT during session exits at once", func(t *testing.T) {
 		claude := "#!/bin/sh\nprintf 'AGENT_READY\\n'\n" + waitForRelease + "\nexit 0\n"
-		out, err := run(t, builderLoopFixture(t, false), []string{"loop", "coach"}, map[string]string{"claude": claude}, map[string]os.Signal{"AGENT_READY": os.Interrupt}, false)
+		out, err := run(t, builderLoopFixture(t, false), []string{"loop", "coach"}, map[string]string{"claude": claude}, map[string]os.Signal{"AGENT_READY": os.Interrupt})
 		if err != nil || !strings.Contains(out, "Exiting gracefully") || strings.Contains(out, "agent stopped") {
 			t.Fatalf("coach loop must exit 0 at once on SIGINT: %v\n%s", err, out)
 		}
 	})
 
 	t.Run("coach SIGTERM without agent exits at once", func(t *testing.T) {
-		// The fake git records its start and waits until run releases it
-		// after the loop exits. Thus SIGTERM arrives while git runs, and the
-		// loop cannot start a coach agent before the signal. The fake git
-		// writes nothing, so a git command that the loop leaves behind
-		// cannot write to the test directory.
-		scripts := map[string]string{"claude": "#!/bin/sh\nexit 0\n", "git": "#!/bin/sh\n: > \"$STARTED\"\n" + waitForRelease + "\nexit 0\n"}
-		out, err := run(t, builderLoopFixture(t, false), []string{"loop", "coach"}, scripts, map[string]os.Signal{"Checking for new specs to commit": syscall.SIGTERM}, true)
+		// The session changes nothing, so the commit step ends at once and
+		// SIGTERM arrives in the pause between sessions, when no child runs.
+		// TestLoopCoachSignalDuringCommitWaitsForGit covers a signal during
+		// the commit step.
+		scripts := map[string]string{"claude": "#!/bin/sh\nexit 0\n"}
+		out, err := run(t, builderLoopFixture(t, false), []string{"loop", "coach"}, scripts, map[string]os.Signal{"No new specs to commit": syscall.SIGTERM})
 		if err != nil || !strings.Contains(out, "Exiting gracefully") || strings.Contains(out, "agent stopped") {
 			t.Fatalf("coach loop must exit 0 at once on SIGTERM without an agent: %v\n%s", err, out)
 		}
