@@ -15,6 +15,6 @@ When `spekk loop coach` receives SIGTERM while a coach agent runs, the loop does
 - When SIGTERM reaches only the loop process (for example, `kill -TERM <pid>`) during a coach session, the loop forwards SIGTERM to the coach agent and waits for the agent to exit.
 - After the agent exits, the loop does not run the spec commit step and does not start another coach agent. It exits with status 0.
 - A second SIGINT or SIGTERM while the loop waits for the agent exits the loop at once with status 128 plus the signal number.
-- SIGINT, and SIGTERM when no coach agent runs, behave as before: the loop exits at once with status 0.
+- SIGINT, and SIGTERM when no coach agent runs, behave as before: the loop exits with status 0. It exits at once unless the spec commit step runs; then it waits for the step first (`coach-loop-interrupt-waits-for-git`).
 
 **Tests:** cmd/spekk/builder_loop_exit_test.go (TestLoopBuilderSigtermDuringBuildWaitsForAgent/loop_coach, TestAgentLoopSignalsKeepOldBehavior)
