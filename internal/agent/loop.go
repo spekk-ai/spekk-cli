@@ -135,6 +135,14 @@ func (s *agentStop) handle(sig os.Signal, interrupt bool) bool {
 	return running
 }
 
+// stopLaunches stops the loop without a signal to the agent: no agent starts
+// after it.
+func (s *agentStop) stopLaunches() {
+	s.launch.Lock()
+	s.stopping = true
+	s.launch.Unlock()
+}
+
 // exitOnNextSignal waits for one more signal on sigCh, then exits at once
 // with status 128 plus the signal number.
 func exitOnNextSignal(sigCh <-chan os.Signal) {
@@ -311,17 +319,28 @@ func RunCoachLoop(installDir string) {
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 	stop := newAgentStop()
+	// steps is locked while the spec commit step runs. As in RunBuilderLoop,
+	// the exit on a signal locks steps first, so the loop does not exit
+	// while a git child still writes to the repository.
+	var steps sync.Mutex
+	exitAfterSteps := func() {
+		steps.Lock()
+		os.Exit(0)
+	}
 	go func() {
 		sig := <-sigCh
 		// SIGTERM during a session: the agent stops first. The loop sees
 		// the stop when launchClaude returns, and exits there without the
-		// commit step. SIGINT exits at once, as before.
+		// commit step. In all other cases no agent starts after the
+		// signal, and the loop exits when the commit step is not running.
 		if sig == syscall.SIGTERM && stop.handle(sig, false) {
 			colorLog(colorYellow, fmt.Sprintf("\nReceived %s. Stopping the coach agent and waiting for it to exit...", sig))
-			exitOnNextSignal(sigCh)
+		} else {
+			stop.stopLaunches()
+			colorLog(colorYellow, fmt.Sprintf("\nReceived %s. Exiting gracefully...", sig))
+			go exitAfterSteps()
 		}
-		colorLog(colorYellow, fmt.Sprintf("\nReceived %s. Exiting gracefully...", sig))
-		os.Exit(0)
+		exitOnNextSignal(sigCh)
 	}()
 
 	session := 0
@@ -344,8 +363,7 @@ func RunCoachLoop(installDir string) {
 		}
 
 		if !stop.beginLaunch() {
-			// The signal handler exits the process.
-			select {}
+			exitAfterSteps()
 		}
 		success, launchErr := launchClaude(
 			[]string{"--dangerously-skip-permissions", message},
@@ -368,10 +386,13 @@ func RunCoachLoop(installDir string) {
 			colorLog(colorRed, "Coach agent exited with error")
 		}
 
-		// Commit spec changes
+		// Commit spec changes. The log line comes after the lock, so a
+		// caller that sees it knows that a signal waits for the commit step.
+		steps.Lock()
 		colorLog(colorBlue, "Checking for new specs to commit...")
 		commitMsg := fmt.Sprintf("Add new specs from coach session %d", session)
 		committed, commitErr := gitStageSpecsAndCommit(commitMsg)
+		steps.Unlock()
 		if commitErr != nil {
 			colorLog(colorRed, "Git operations failed: "+commitErr.Error())
 		} else if committed {
