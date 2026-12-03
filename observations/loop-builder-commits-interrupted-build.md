@@ -4,6 +4,7 @@ type: underspecified_spec
 severity: medium
 status: open
 created: 2026-12-03T12:00:00Z
+announced: 2026-12-03T20:11:03Z
 affected:
   - internal/agent/loop.go
   - specs/builder-cli-flags/assertions/exit-when-done-flag.md
