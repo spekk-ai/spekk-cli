@@ -2,7 +2,7 @@
 slug: loop-builder-commits-interrupted-build
 type: underspecified_spec
 severity: medium
-status: open
+status: resolved
 created: 2026-12-03T12:00:00Z
 announced: 2026-12-03T20:11:03Z
 affected:
