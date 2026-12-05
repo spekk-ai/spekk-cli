@@ -2,7 +2,7 @@
 slug: loop-builder-counts-interrupted-build
 type: code_spec_misalignment
 severity: medium
-status: open
+status: resolved
 created: 2026-12-04T12:00:00Z
 announced: 2026-12-04T20:03:42Z
 affected:
