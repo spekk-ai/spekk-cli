@@ -139,6 +139,19 @@ func TestBuilderLoopExitWhenDone(t *testing.T) {
 }
 
 func TestLoopBuilderWaitsForInterruptedChild(t *testing.T) {
+	loopBuilderInterruptedChild(t, 130)
+}
+
+// An agent that handles Ctrl+C and exits 0 (an interactive claude session
+// does this) must not make the interrupted build count.
+func TestLoopBuilderDoesNotCountInterruptedChildThatExitsZero(t *testing.T) {
+	loopBuilderInterruptedChild(t, 0)
+}
+
+// loopBuilderInterruptedChild interrupts the first build of spekk loop
+// builder. The fake agent exits with trapStatus on SIGINT. The second build
+// completes the assertion, so the count must be 1 for each trapStatus.
+func loopBuilderInterruptedChild(t *testing.T, trapStatus int) {
 	bin := buildBuilderLoopCLI(t)
 
 	dir := builderLoopFixture(t, true)
@@ -149,7 +162,7 @@ if [ -f "$CHILD_DONE" ]; then
   printf 'SECOND_BUILD\n'
   exit 0
 fi
-trap 'sleep 0.3; printf done > "$CHILD_DONE"; printf result > "$RESULT_FILE"; exit 130' INT
+trap 'sleep 0.3; printf done > "$CHILD_DONE"; printf result > "$RESULT_FILE"; exit ` + strconv.Itoa(trapStatus) + `' INT
 printf 'CHILD_READY\n'
 i=0
 while [ "$i" -lt 40 ]; do

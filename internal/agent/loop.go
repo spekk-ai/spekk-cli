@@ -81,6 +81,9 @@ func formatLoopComplete(count int64) string {
 type agentStop struct {
 	launch   sync.Mutex
 	stopping bool
+	// interrupted is set when SIGINT reaches the running agent, and reset
+	// when the next agent starts.
+	interrupted bool
 	// started is set by afterStart. Only the loop goroutine uses it.
 	started bool
 	active  *processHolder
@@ -105,6 +108,7 @@ func (s *agentStop) beginLaunch() bool {
 		return false
 	}
 	s.started = false
+	s.interrupted = false
 	return true
 }
 
@@ -129,10 +133,20 @@ func (s *agentStop) handle(sig os.Signal, interrupt bool) bool {
 	if !interrupt || !running {
 		s.stopping = true
 	}
+	if interrupt && running {
+		s.interrupted = true
+	}
 	if running {
 		s.active.signal(sig)
 	}
 	return running
+}
+
+// wasInterrupted reports whether SIGINT reached the agent of the last launch.
+func (s *agentStop) wasInterrupted() bool {
+	s.launch.Lock()
+	defer s.launch.Unlock()
+	return s.interrupted
 }
 
 // stopLaunches stops the loop without a signal to the agent: no agent starts
@@ -282,7 +296,11 @@ func RunBuilderLoop(installDir string, exitWhenDone bool) {
 			exitAfterSteps()
 		}
 
-		if success {
+		// A build that Ctrl+C interrupted does not count, whatever the exit
+		// status of the agent.
+		if stop.wasInterrupted() {
+			colorLog(colorYellow, "Builder agent was interrupted")
+		} else if success {
 			colorLog(colorGreen, "Builder agent completed work")
 			completed.Add(1)
 		} else {
