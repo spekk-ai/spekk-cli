@@ -2,7 +2,7 @@
 slug: coach-loop-ctrl-c-leaves-session-running
 type: missing_capability
 severity: medium
-status: open
+status: resolved
 created: 2026-12-06T12:00:00Z
 announced: 2026-12-06T20:03:43Z
 affected:

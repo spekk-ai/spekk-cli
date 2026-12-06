@@ -3,7 +3,8 @@ id: coach-loop-interrupt-during-session
 parent: builder-cli-flags
 created: 2026-12-06T12:00:00Z
 priority: 1
-status: not_started
+status: done
+branch: observer/coach-loop-ctrl-c-leaves-session-running
 ---
 
 # Ctrl+C during a coach session waits for the session and commits its specs
@@ -17,4 +18,4 @@ status: not_started
 - A second SIGINT or SIGTERM while the loop waits for the agent or for the commit step exits the loop at once, with status 128 plus the signal number.
 - SIGTERM during a session still skips the commit step (`coach-loop-sigterm-during-session`). A signal when no coach agent runs still behaves as `coach-loop-interrupt-waits-for-git` says.
 
-**Tests:** cmd/spekk/builder_loop_exit_test.go
+**Tests:** cmd/spekk/builder_loop_exit_test.go (TestAgentLoopSignalsKeepOldBehavior/coach_SIGINT_during_session_commits_the_session)

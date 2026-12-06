@@ -149,14 +149,6 @@ func (s *agentStop) wasInterrupted() bool {
 	return s.interrupted
 }
 
-// stopLaunches stops the loop without a signal to the agent: no agent starts
-// after it.
-func (s *agentStop) stopLaunches() {
-	s.launch.Lock()
-	s.stopping = true
-	s.launch.Unlock()
-}
-
 // exitOnNextSignal waits for one more signal on sigCh, then exits at once
 // with status 128 plus the signal number.
 func exitOnNextSignal(sigCh <-chan os.Signal) {
@@ -345,16 +337,19 @@ func RunCoachLoop(installDir string) {
 		steps.Lock()
 		os.Exit(0)
 	}
+	// interrupted is set when the signal that stops the loop is SIGINT.
+	var interrupted atomic.Bool
 	go func() {
 		sig := <-sigCh
-		// SIGTERM during a session: the agent stops first. The loop sees
-		// the stop when launchClaude returns, and exits there without the
-		// commit step. In all other cases no agent starts after the
-		// signal, and the loop exits when the commit step is not running.
-		if sig == syscall.SIGTERM && stop.handle(sig, false) {
+		// No agent starts after the signal. A signal during a session goes
+		// to the agent, and the loop sees the stop when launchClaude
+		// returns. After SIGTERM it exits there without the commit step.
+		// After SIGINT it runs the commit step for the session first. When
+		// no agent runs, the loop exits when the commit step is not running.
+		interrupted.Store(sig == syscall.SIGINT)
+		if stop.handle(sig, false) {
 			colorLog(colorYellow, fmt.Sprintf("\nReceived %s. Stopping the coach agent and waiting for it to exit...", sig))
 		} else {
-			stop.stopLaunches()
 			colorLog(colorYellow, fmt.Sprintf("\nReceived %s. Exiting gracefully...", sig))
 			go exitAfterSteps()
 		}
@@ -393,7 +388,8 @@ func RunCoachLoop(installDir string) {
 			os.Exit(1)
 		}
 
-		if stop.endLaunch() {
+		stopped := stop.endLaunch()
+		if stopped && !interrupted.Load() {
 			colorLog(colorYellow, "Coach agent stopped")
 			os.Exit(0)
 		}
@@ -417,6 +413,13 @@ func RunCoachLoop(installDir string) {
 			colorLog(colorGreen, "New specs committed successfully")
 		} else {
 			colorLog(colorYellow, "No new specs to commit")
+		}
+
+		// Ctrl+C during the session: its specs are committed, and no
+		// other session starts.
+		if stopped {
+			colorLog(colorYellow, "Coach loop stopped")
+			os.Exit(0)
 		}
 
 		// Brief pause
