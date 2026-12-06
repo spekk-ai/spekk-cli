@@ -929,11 +929,21 @@ func TestAgentLoopSignalsKeepOldBehavior(t *testing.T) {
 		}
 	})
 
-	t.Run("coach SIGINT during session exits at once", func(t *testing.T) {
-		claude := "#!/bin/sh\nprintf 'AGENT_READY\\n'\n" + waitForRelease + "\nexit 0\n"
-		out, err := run(t, builderLoopFixture(t, false), []string{"loop", "coach"}, map[string]string{"claude": claude}, map[string]os.Signal{"AGENT_READY": os.Interrupt})
-		if err != nil || !strings.Contains(out, "Exiting gracefully") || strings.Contains(out, "agent stopped") {
-			t.Fatalf("coach loop must exit 0 at once on SIGINT: %v\n%s", err, out)
+	// coach-loop-interrupt-during-session replaced the old exit at once.
+	t.Run("coach SIGINT during session commits the session", func(t *testing.T) {
+		// The fake agent writes a spec only when SIGINT reaches it, and
+		// then exits 0. The spec is in the session commit only if the loop
+		// forwarded SIGINT and waited for the agent before the commit step.
+		claude := "#!/bin/sh\ntrap 'printf x > specs/sample/new.md; printf \"AGENT_INT\\n\"; exit 0' INT\nprintf 'AGENT_READY\\n'\n" + waitForRelease + "\nexit 1\n"
+		dir := builderLoopFixture(t, false)
+		out, err := run(t, dir, []string{"loop", "coach"}, map[string]string{"claude": claude}, map[string]os.Signal{"AGENT_READY": os.Interrupt})
+		if err != nil || !strings.Contains(out, "AGENT_INT") || !strings.Contains(out, "New specs committed successfully") || strings.Contains(out, "Session 2") {
+			t.Fatalf("Ctrl+C must go to the agent, and the loop must commit the session and exit 0: %v\n%s", err, out)
+		}
+		show := exec.Command("git", "show", "--name-only", "--format=%s", "HEAD")
+		show.Dir = dir
+		if got, err := show.CombinedOutput(); err != nil || string(got) != "Add new specs from coach session 1\n\nspecs/sample/new.md\n" {
+			t.Fatalf("session commit is wrong: %v\n%s", err, got)
 		}
 	})
 
