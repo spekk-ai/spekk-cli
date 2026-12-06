@@ -139,19 +139,25 @@ func TestBuilderLoopExitWhenDone(t *testing.T) {
 }
 
 func TestLoopBuilderWaitsForInterruptedChild(t *testing.T) {
-	loopBuilderInterruptedChild(t, 130)
+	loopBuilderInterruptedChild(t, []string{"loop", "builder"}, 130)
 }
 
 // An agent that handles Ctrl+C and exits 0 (an interactive claude session
-// does this) must not make the interrupted build count.
-func TestLoopBuilderDoesNotCountInterruptedChildThatExitsZero(t *testing.T) {
-	loopBuilderInterruptedChild(t, 0)
+// does this) must not make the interrupted build count, in either
+// continuous builder command.
+func TestBuildersDoNotCountInterruptedChildThatExitsZero(t *testing.T) {
+	for _, command := range [][]string{{"loop", "builder"}, {"builder"}} {
+		t.Run(strings.Join(command, " "), func(t *testing.T) {
+			loopBuilderInterruptedChild(t, command, 0)
+		})
+	}
 }
 
-// loopBuilderInterruptedChild interrupts the first build of spekk loop
-// builder. The fake agent exits with trapStatus on SIGINT. The second build
-// completes the assertion, so the count must be 1 for each trapStatus.
-func loopBuilderInterruptedChild(t *testing.T, trapStatus int) {
+// loopBuilderInterruptedChild interrupts the first build of the continuous
+// builder command. The fake agent exits with trapStatus on SIGINT. The second
+// build completes the assertion, so the count must be 1 for each trapStatus.
+// Only spekk loop builder has a commit step to check.
+func loopBuilderInterruptedChild(t *testing.T, command []string, trapStatus int) {
 	bin := buildBuilderLoopCLI(t)
 
 	dir := builderLoopFixture(t, true)
@@ -179,7 +185,7 @@ exit 1
 	assertionFile := filepath.Join(dir, "specs", "sample", "assertions", "work.md")
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, bin, "loop", "builder")
+	cmd := exec.CommandContext(ctx, bin, command...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "PATH="+fakeDir+string(os.PathListSeparator)+os.Getenv("PATH"), "CHILD_DONE="+childDone, "RESULT_FILE="+resultFile, "ASSERTION_FILE="+assertionFile)
 	stdout, err := cmd.StdoutPipe()
@@ -223,6 +229,9 @@ exit 1
 	}
 	if !strings.Contains(output.String(), "Builder loop complete. 1 assertion completed.") {
 		t.Fatalf("completion count is wrong:\n%s", output.String())
+	}
+	if command[0] != "loop" {
+		return
 	}
 	show := exec.Command("git", "show", "HEAD~1:result.txt")
 	show.Dir = dir
