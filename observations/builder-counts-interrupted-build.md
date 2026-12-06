@@ -2,7 +2,7 @@
 slug: builder-counts-interrupted-build
 type: underspecified_spec
 severity: medium
-status: open
+status: resolved
 created: 2026-12-05T12:00:00Z
 announced: 2026-12-05T20:02:39Z
 affected:

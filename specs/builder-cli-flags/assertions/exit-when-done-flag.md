@@ -3,8 +3,8 @@ id: exit-when-done-flag
 parent: builder-cli-flags
 created: 2026-10-28T02:06:00Z
 priority: 1
-status: failed
-branch: feature/builder-exit-when-done
+status: done
+branch: observer/builder-counts-interrupted-build
 ---
 
 # Continuous Builder Loops Exit When Requested

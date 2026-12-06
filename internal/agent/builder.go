@@ -546,6 +546,10 @@ func RunBuilder(args []string, installDir string) {
 				os.Exit(1)
 			}
 			colorLog(colorYellow, "Continuing to next assertion...")
+		} else if success && !cfg.Once && stop.wasInterrupted() {
+			// A build that Ctrl+C interrupted does not count, also when the
+			// agent exits 0. A failed build keeps its message below.
+			colorLog(colorYellow, "Builder agent was interrupted")
 		} else if success {
 			colorLog(colorGreen, "Builder agent completed work")
 			if !cfg.Once {
