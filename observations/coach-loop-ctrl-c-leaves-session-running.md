@@ -4,6 +4,7 @@ type: missing_capability
 severity: medium
 status: open
 created: 2026-12-06T12:00:00Z
+announced: 2026-12-06T20:03:43Z
 affected:
   - internal/agent/loop.go
   - specs/builder-cli-flags/assertions/coach-loop-sigterm-during-session.md
