@@ -8,7 +8,15 @@ priority: 1
 
 ## Overview
 
-The `spekk builder` command loops continuously through assertions by default (Ctrl+C to exit). Flags control scope and interaction mode.
+The `spekk builder` command loops continuously through assertions by default. Flags control scope and interaction mode.
+
+This spec also covers `spekk loop builder`, which builds in the same loop and commits each build, and `spekk loop coach`, which runs coach sessions in a loop and commits their specs.
+
+Ctrl+C does not have the same effect in each loop:
+
+- In `spekk builder` and `spekk loop builder`, Ctrl+C during a build goes to the builder agent and interrupts only that build. The loop keeps running after the agent exits. Ctrl+C when no build runs exits the loop (`exit-when-done-flag`, `loop-interrupt-waits-for-git`).
+- In `spekk loop coach`, Ctrl+C during a session waits for the coach agent, commits the specs of the session, and exits (`coach-loop-interrupt-during-session`).
+- SIGTERM during a build or a session stops the agent, skips the commit step, and exits (`loop-sigterm-during-build`, `builder-sigterm-during-build`, `coach-loop-sigterm-during-session`).
 
 ## Flags
 
