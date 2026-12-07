@@ -4,6 +4,7 @@ type: outdated_specs
 severity: medium
 status: open
 created: 2026-12-07T12:00:00Z
+announced: 2026-12-07T20:04:45Z
 affected:
   - specs/builder-cli-flags/builder-cli-flags.md
   - specs/builder-cli-flags/assertions/exit-when-done-flag.md
