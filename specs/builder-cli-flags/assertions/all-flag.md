@@ -19,6 +19,6 @@ Continuous looping is the default builder behavior. The `--all` flag is redundan
 - Does not stop on failure — logs the failure and moves to the next assertion
 - Only stops when all assertions are `done` or `failed`
 - When all assertions complete, waits and polls for new work
-- Ctrl+C exits gracefully
+- Ctrl+C during a build interrupts only that build, and the loop keeps running; Ctrl+C when no build runs exits the loop (`exit-when-done-flag`)
 - The `--all` flag no longer exists in the CLI
 - `--spec` scopes the loop to a single spec's assertions
