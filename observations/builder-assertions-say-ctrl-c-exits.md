@@ -4,6 +4,7 @@ type: outdated_specs
 severity: medium
 status: open
 created: 2026-12-08T12:00:00Z
+announced: 2026-12-08T20:02:46Z
 affected:
   - specs/builder-cli-flags/assertions/all-flag.md
   - specs/builder-cli-flags/assertions/once-flag.md
