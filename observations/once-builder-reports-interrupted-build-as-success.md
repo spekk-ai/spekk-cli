@@ -4,6 +4,7 @@ type: underspecified_spec
 severity: medium
 status: open
 created: 2026-12-09T12:00:00Z
+announced: 2026-12-09T20:06:18Z
 affected:
   - internal/agent/builder.go
   - specs/builder-cli-flags/assertions/exit-when-done-flag.md
