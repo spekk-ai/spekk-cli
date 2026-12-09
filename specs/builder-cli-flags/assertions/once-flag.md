@@ -10,7 +10,7 @@ status: done
 
 ## Description
 
-The default `spekk builder` behavior is to loop continuously through all assertions until complete (Ctrl+C to exit). The `--once` flag overrides this to build exactly one assertion and exit.
+The default `spekk builder` behavior is to loop continuously through all assertions until complete. Ctrl+C during a build interrupts only that build; Ctrl+C when no build runs exits the loop (`exit-when-done-flag`). The `--once` flag overrides this to build exactly one assertion and exit.
 
 ## Success Criteria
 
