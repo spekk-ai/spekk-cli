@@ -15,6 +15,8 @@ This spec also covers `spekk loop builder`, which builds in the same loop and co
 Ctrl+C does not have the same effect in each loop:
 
 - In `spekk builder` and `spekk loop builder`, Ctrl+C during a build goes to the builder agent and interrupts only that build. The loop keeps running after the agent exits. Ctrl+C when no build runs exits the loop (`exit-when-done-flag`, `loop-interrupt-waits-for-git`).
+- An operator can stop `spekk builder` or `spekk loop builder` from its terminal while work remains. A second Ctrl+C that arrives before the interrupted agent exits, or during the commit step of `spekk loop builder` for that build, stops the loop after that build. The loop waits for the agent, runs the commit step (in `spekk loop builder`), starts no other build, prints the completion count, and exits with status 0. A further SIGINT or SIGTERM during this wait exits at once with status 128 plus the signal number.
+- The start-up hint of each continuous builder command, and `docs/cli-reference.md`, describe this behavior. They do not say that one Ctrl+C exits the loop.
 - In `spekk loop coach`, Ctrl+C during a session waits for the coach agent, commits the specs of the session, and exits (`coach-loop-interrupt-during-session`).
 - SIGTERM during a build or a session stops the agent, skips the commit step, and exits (`loop-sigterm-during-build`, `builder-sigterm-during-build`, `coach-loop-sigterm-during-session`).
 
