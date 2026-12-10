@@ -4,6 +4,7 @@ type: missing_capability
 severity: medium
 status: open
 created: 2026-12-10T12:00:00Z
+announced: 2026-12-10T20:04:37Z
 affected:
   - specs/builder-cli-flags/builder-cli-flags.md
   - specs/builder-cli-flags/assertions/exit-when-done-flag.md
