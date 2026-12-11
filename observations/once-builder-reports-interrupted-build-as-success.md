@@ -2,7 +2,7 @@
 slug: once-builder-reports-interrupted-build-as-success
 type: underspecified_spec
 severity: medium
-status: open
+status: resolved
 created: 2026-12-09T12:00:00Z
 announced: 2026-12-09T20:06:18Z
 affected:
@@ -39,3 +39,5 @@ The difference is visible to the operator and to scripts. An operator presses Ct
 ## Recommendation
 
 State the intended result for `--once`. The remedy commit on this branch extends the interrupted-build criterion in `exit-when-done-flag`: an interrupted `--once` build prints `Builder agent was interrupted` and exits with status 1, whatever the agent's exit status. It also sets the assertion to `failed`, so that `RunBuilder` drops the `!cfg.Once` from its check and gets a test with a fake agent that exits 0. If the intended result is to keep reporting success, the reviewer can keep the observation, drop the remedy commit, and state that result in the spec instead.
+
+Resolved by #392: an interrupted `spekk builder --once` build now prints `Builder agent was interrupted` and exits 1, whatever the exit status of the agent.
