@@ -3,7 +3,7 @@ id: exit-when-done-flag
 parent: builder-cli-flags
 created: 2026-10-28T02:06:00Z
 priority: 1
-status: failed
+status: done
 branch: observer/builder-counts-interrupted-build
 ---
 
@@ -23,4 +23,4 @@ An operator can run `spekk builder --exit-when-done` or `spekk loop builder --ex
 - After a Ctrl+C interrupts a build in `spekk loop builder`, the loop runs its commit step for that build (`git add .`, then a commit with the message `Complete <id>`), and then asks `spekk next` for work again. The interrupted build does not count toward the completion count. SIGTERM during a build skips the commit step instead (`loop-sigterm-during-build`).
 - In both continuous commands, `spekk builder` and `spekk loop builder`, a build that Ctrl+C interrupted does not count toward the completion count, whatever the exit status of the agent. An agent that handles Ctrl+C and then exits 0 does not make the build count.
 
-**Tests:** cmd/spekk/builder_loop_exit_test.go
+**Tests:** cmd/spekk/builder_loop_exit_test.go (`TestOnceBuilderReportsInterruptedBuild` for an interrupted `--once` build whose agent exits 0 or 130)

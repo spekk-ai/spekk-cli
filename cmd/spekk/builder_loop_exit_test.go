@@ -138,6 +138,46 @@ func TestBuilderLoopExitWhenDone(t *testing.T) {
 	})
 }
 
+// An interrupted spekk builder --once build exits 1 and reports the
+// interruption, whatever the exit status of the agent. An agent that handles
+// Ctrl+C and exits 0 (an interactive claude session does this) must not make
+// the build succeed.
+func TestOnceBuilderReportsInterruptedBuild(t *testing.T) {
+	bin := buildBuilderLoopCLI(t)
+	for _, trapStatus := range []int{0, 130} {
+		t.Run("agent exits "+strconv.Itoa(trapStatus), func(t *testing.T) {
+			dir := builderLoopFixture(t, true)
+			fakeDir := t.TempDir()
+			fake := "#!/bin/sh\ntrap 'exit " + strconv.Itoa(trapStatus) + "' INT\nprintf 'CHILD_READY\\n'\ni=0\nwhile [ \"$i\" -lt 30 ]; do sleep 0.1; i=$((i + 1)); done\nexit 1\n"
+			if err := os.WriteFile(filepath.Join(fakeDir, "claude"), []byte(fake), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			out, err := interruptWaitingBuilderLoop(bin, dir, []string{"builder", "--once"}, "CHILD_READY", fakeDir)
+			if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != 1 {
+				t.Fatalf("interrupted --once build must exit 1: %v\n%s", err, out)
+			}
+			if !strings.Contains(out, "Builder agent was interrupted") || strings.Contains(out, "Builder agent completed work") {
+				t.Fatalf("interrupted --once build must report the interruption:\n%s", out)
+			}
+		})
+	}
+}
+
+// A --once build whose agent cannot start keeps the launch error branch:
+// it prints the error and exits 1. The fake agent has no "#!" line, so the
+// start fails with an exec format error.
+func TestOnceBuilderLaunchErrorExits1(t *testing.T) {
+	bin := buildBuilderLoopCLI(t)
+	fakeDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(fakeDir, "claude"), []byte("not a program\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	out, err := runBuilderLoopCommandWithPath(bin, builderLoopFixture(t, true), []string{"builder", "--once"}, 3*time.Second, fakeDir)
+	if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != 1 || !strings.Contains(out, "Build failed: error launching Claude Code") {
+		t.Fatalf("--once launch error must print the error and exit 1: %v\n%s", err, out)
+	}
+}
+
 func TestLoopBuilderWaitsForInterruptedChild(t *testing.T) {
 	loopBuilderInterruptedChild(t, []string{"loop", "builder"}, 130)
 }
