@@ -163,6 +163,37 @@ func TestOnceBuilderReportsInterruptedBuild(t *testing.T) {
 	}
 }
 
+// A --once build that no signal interrupts keeps its exit status: 0 and
+// the success line when the agent exits 0, 1 and the failure line when the
+// agent exits 1. Neither build reports an interruption.
+func TestOnceBuilderUninterruptedBuildExitCodes(t *testing.T) {
+	bin := buildBuilderLoopCLI(t)
+	for _, tc := range []struct {
+		name, fake, line string
+		exit             int
+	}{
+		{"agent completes work", "#!/bin/sh\nset -e\nf=specs/sample/assertions/work.md\nsed 's/status: not_started/status: done/' \"$f\" > \"$f.tmp\"\nmv \"$f.tmp\" \"$f\"\n", "Builder agent completed work", 0},
+		{"agent fails", "#!/bin/sh\nexit 1\n", "Build did not succeed.", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fakeDir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(fakeDir, "claude"), []byte(tc.fake), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			out, err := runBuilderLoopCommandWithPath(bin, builderLoopFixture(t, true), []string{"builder", "--once"}, 3*time.Second, fakeDir)
+			exit := 0
+			if exitErr, ok := err.(*exec.ExitError); ok {
+				exit = exitErr.ExitCode()
+			} else if err != nil {
+				t.Fatalf("run --once: %v\n%s", err, out)
+			}
+			if exit != tc.exit || !strings.Contains(out, tc.line) || strings.Contains(out, "interrupted") {
+				t.Fatalf("uninterrupted --once build must exit %d and print %q, not an interruption: exit %d\n%s", tc.exit, tc.line, exit, out)
+			}
+		})
+	}
+}
+
 // A --once build whose agent cannot start keeps the launch error branch:
 // it prints the error and exits 1. The fake agent has no "#!" line, so the
 // start fails with an exec format error.
