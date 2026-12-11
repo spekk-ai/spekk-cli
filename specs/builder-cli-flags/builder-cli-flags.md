@@ -20,6 +20,8 @@ Ctrl+C does not have the same effect in each loop:
 - In `spekk loop coach`, Ctrl+C during a session waits for the coach agent, commits the specs of the session, and exits (`coach-loop-interrupt-during-session`).
 - SIGTERM during a build or a session stops the agent, skips the commit step, and exits (`loop-sigterm-during-build`, `builder-sigterm-during-build`, `coach-loop-sigterm-during-session`).
 
+When the builder agent cannot start, `spekk builder` (with or without `--once`) and `spekk loop builder` print the start error and exit with status 1. This covers every start failure, not only a `claude` that is not on PATH. The command does not try the same assertion again, and `spekk loop builder` does not run its commit step.
+
 ## Flags
 
 | Flag | Behavior |
