@@ -2,7 +2,7 @@
 slug: builder-assertions-say-ctrl-c-exits
 type: outdated_specs
 severity: medium
-status: open
+status: resolved
 created: 2026-12-08T12:00:00Z
 announced: 2026-12-08T20:02:46Z
 affected:
@@ -39,3 +39,5 @@ A builder that re-runs `all-flag` (for example, after a status flip) reads "Ctrl
 ## Recommendation
 
 Reword both criteria to match the overview: Ctrl+C during a build interrupts that build and the loop continues; Ctrl+C when no build runs exits the loop. Point to `exit-when-done-flag` rather than restating it. The remedy commit on this branch makes that edit. The code already matches, so no assertion status changes.
+
+Resolved: the remedy in #389 already reworded `all-flag` and `once-flag` on main; #392 sets this status, and the code matches (`exit-when-done-flag`).
