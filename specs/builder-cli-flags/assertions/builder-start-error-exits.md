@@ -3,7 +3,7 @@ id: builder-start-error-exits
 parent: builder-cli-flags
 created: 2026-12-12T01:00:00Z
 priority: 1
-status: not_started
+status: done
 ---
 
 # A builder that cannot start its agent exits with status 1
@@ -19,4 +19,4 @@ When the builder agent cannot start, `spekk builder` (with or without `--once`) 
 - An agent that starts and then exits with a non-zero status is not a start failure. Continuous `spekk builder` prints `Build did not succeed.` and continues, and `spekk loop builder` prints `Builder agent exited with error`, runs its commit step, and continues, as before.
 - Ctrl+C and SIGTERM keep their behavior and messages (`exit-when-done-flag`, `builder-sigterm-during-build`, `loop-sigterm-during-build`).
 
-**Tests:** cmd/spekk/builder_loop_exit_test.go (TestBuildersExitWhenAgentCannotStart, TestOnceBuilderLaunchErrorExits1, TestBuilderLoopExitWhenDone)
+**Tests:** cmd/spekk/builder_loop_exit_test.go (TestBuildersExitWhenAgentCannotStart, TestBuilderLoopExitWhenDone)

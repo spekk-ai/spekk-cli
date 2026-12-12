@@ -540,12 +540,11 @@ func RunBuilder(args []string, installDir string) {
 			os.Exit(0)
 		}
 
+		// An agent that cannot start ends the builder, also in a continuous
+		// loop. A retry would start the same failing agent again forever.
 		if launchErr != nil {
 			colorLog(colorRed, "Build failed: "+launchErr.Error())
-			if cfg.Once {
-				os.Exit(1)
-			}
-			colorLog(colorYellow, "Continuing to next assertion...")
+			os.Exit(1)
 		} else if stop.wasInterrupted() && (success || cfg.Once) {
 			// A build that Ctrl+C interrupted does not count, also when the
 			// agent exits 0, and --once exits 1. A failed build in a

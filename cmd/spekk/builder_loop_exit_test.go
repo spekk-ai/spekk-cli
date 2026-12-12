@@ -194,18 +194,70 @@ func TestOnceBuilderUninterruptedBuildExitCodes(t *testing.T) {
 	}
 }
 
-// A --once build whose agent cannot start keeps the launch error branch:
-// it prints the error and exits 1. The fake agent has no "#!" line, so the
-// start fails with an exec format error.
-func TestOnceBuilderLaunchErrorExits1(t *testing.T) {
+// When the builder agent cannot start, spekk builder (with or without
+// --once) and spekk loop builder print the start error once and exit 1.
+// They do not start the agent again, and spekk loop builder does not run
+// its commit step. Two fake agents cause start errors that are not "not
+// found": a file with no "#!" line (exec format error), and a script whose
+// interpreter is not executable (permission denied). In the third case,
+// PATH holds only git, so no claude is found.
+func TestBuildersExitWhenAgentCannotStart(t *testing.T) {
 	bin := buildBuilderLoopCLI(t)
-	fakeDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(fakeDir, "claude"), []byte("not a program\n"), 0o755); err != nil {
+	interpreter := filepath.Join(t.TempDir(), "sh")
+	if err := os.WriteFile(interpreter, []byte("#!/bin/sh\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	out, err := runBuilderLoopCommandWithPath(bin, builderLoopFixture(t, true), []string{"builder", "--once"}, 3*time.Second, fakeDir)
-	if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != 1 || !strings.Contains(out, "Build failed: error launching Claude Code") {
-		t.Fatalf("--once launch error must print the error and exit 1: %v\n%s", err, out)
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, agent := range []struct{ name, script string }{
+		{"exec format error", "not a program\n"},
+		{"interpreter not executable", "#!" + interpreter + "\n"},
+		{"claude not on PATH", ""},
+	} {
+		for _, command := range [][]string{{"builder"}, {"builder", "--once"}, {"loop", "builder"}} {
+			t.Run(strings.Join(command, " ")+"/"+agent.name, func(t *testing.T) {
+				dir := builderLoopFixture(t, true)
+				// A commit step would commit this file.
+				if err := os.WriteFile(filepath.Join(dir, "pending.txt"), []byte("pending\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				fakeDir := t.TempDir()
+				line := "Build failed: error launching Claude Code"
+				if command[0] == "loop" {
+					line = "Builder agent failed: error launching Claude Code"
+				}
+				ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, bin, command...)
+				cmd.Dir = dir
+				if agent.script == "" {
+					line = "Claude Code CLI not found"
+					if err := os.Symlink(git, filepath.Join(fakeDir, "git")); err != nil {
+						t.Fatal(err)
+					}
+					cmd.Env = append(os.Environ(), "PATH="+fakeDir)
+				} else {
+					if err := os.WriteFile(filepath.Join(fakeDir, "claude"), []byte(agent.script), 0o755); err != nil {
+						t.Fatal(err)
+					}
+					cmd.Env = append(os.Environ(), "PATH="+fakeDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+				}
+				output, err := cmd.CombinedOutput()
+				out := string(output)
+				if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != 1 {
+					t.Fatalf("start error must exit 1: %v\n%s", err, out)
+				}
+				if strings.Count(out, line) != 1 || strings.Contains(out, "Continuing to next assertion...") || strings.Contains(out, "Committing changes...") {
+					t.Fatalf("start error must print %q once, with no retry and no commit step:\n%s", line, out)
+				}
+				count, err := exec.Command("git", "-C", dir, "rev-list", "--count", "HEAD").Output()
+				if err != nil || strings.TrimSpace(string(count)) != "1" {
+					t.Fatalf("start error must not commit: %v %q", err, count)
+				}
+			})
+		}
 	}
 }
 
