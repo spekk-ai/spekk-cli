@@ -16,7 +16,7 @@ When the builder agent cannot start, `spekk builder` (with or without `--once`) 
 - `spekk builder --once` does the same: it prints `Build failed: ` and the start error, and exits with status 1.
 - `spekk loop builder` prints `Builder agent failed: ` and the start error, and exits with status 1. It does not run its commit step: it does not print `Committing changes...`, and the repository has no new commit.
 - When `claude` is not on PATH, each command prints the not-found message and exits with status 1, as before.
-- An agent that starts and then exits with a non-zero status is not a start failure. Continuous `spekk builder` prints `Build did not succeed.` and continues, and `spekk loop builder` prints `Builder agent exited with error`, runs its commit step, and continues, as before.
+- An agent that starts and then exits with a non-zero status is not a start failure. Continuous `spekk builder` prints `Build did not succeed.`, and `spekk loop builder` prints `Builder agent exited with error`. Neither command exits: each keeps its loop, as before.
 - Ctrl+C and SIGTERM keep their behavior and messages (`exit-when-done-flag`, `builder-sigterm-during-build`, `loop-sigterm-during-build`).
 
 **Tests:** cmd/spekk/builder_loop_exit_test.go (TestBuildersExitWhenAgentCannotStart, TestBuilderLoopExitWhenDone)
