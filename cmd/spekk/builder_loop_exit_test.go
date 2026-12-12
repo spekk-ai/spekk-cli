@@ -363,6 +363,99 @@ exit 1
 	}
 }
 
+// A second SIGINT while the interrupted agent still runs stops both
+// continuous builder commands after that build: the command waits for the
+// agent, runs the commit step (spekk loop builder), starts no other build,
+// and exits 0 with the count. The fake agent ignores the first SIGINT and
+// exits only after the second. The assertion stays not_started, so a loop
+// that continues starts a second build, and the test stops it at once.
+// spekk builder --once keeps its old behavior: it exits 1 as an interrupted
+// build, and a second SIGINT only interrupts again.
+func TestBuildersStopAfterBuildOnSecondInterrupt(t *testing.T) {
+	bin := buildBuilderLoopCLI(t)
+	fake := `#!/bin/sh
+if [ -e "$FIRST_DONE" ]; then
+  printf 'SECOND_BUILD\n'
+  exit 0
+fi
+n=0
+trap 'n=$((n + 1)); printf "AGENT_INT %s\n" "$n"' INT
+printf change > change.txt
+printf 'AGENT_READY\n'
+i=0
+while [ "$n" -lt 2 ] && [ "$i" -lt 100 ]; do
+  sleep 0.05
+  i=$((i + 1))
+done
+printf done > "$FIRST_DONE"
+printf 'AGENT_DONE\n'
+exit 130
+`
+	for _, command := range [][]string{{"loop", "builder"}, {"builder"}, {"builder", "--once"}} {
+		t.Run(strings.Join(command, " "), func(t *testing.T) {
+			dir := builderLoopFixture(t, true)
+			fakeDir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(fakeDir, "claude"), []byte(fake), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, bin, command...)
+			cmd.Dir = dir
+			cmd.Env = append(os.Environ(), "PATH="+fakeDir+string(os.PathListSeparator)+os.Getenv("PATH"), "FIRST_DONE="+filepath.Join(fakeDir, "first_done"))
+			stdout, err := cmd.StdoutPipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			var output strings.Builder
+			scanner := bufio.NewScanner(stdout)
+			for scanner.Scan() {
+				line := scanner.Text()
+				output.WriteString(line + "\n")
+				switch {
+				case strings.Contains(line, "AGENT_READY"), strings.Contains(line, "AGENT_INT 1"):
+					if err := cmd.Process.Signal(os.Interrupt); err != nil {
+						t.Fatal(err)
+					}
+				case strings.Contains(line, "SECOND_BUILD"):
+					// The loop continued: stop it now, not at the timeout.
+					cancel()
+				}
+			}
+			err = cmd.Wait()
+			out := output.String()
+			if len(command) == 2 && command[1] == "--once" {
+				if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != 1 || strings.Count(out, "Interrupting current build...") != 2 || !strings.Contains(out, "Builder agent was interrupted") {
+					t.Fatalf("--once must report two interrupts of one build and exit 1: %v\n%s", err, out)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("second Ctrl+C must stop the loop with status 0 after the build: %v\n%s", err, out)
+			}
+			if strings.Contains(out, "SECOND_BUILD") || !strings.Contains(out, "AGENT_INT 2") {
+				t.Fatalf("loop must start no other build after the second Ctrl+C:\n%s", out)
+			}
+			agentDone := strings.Index(out, "AGENT_DONE")
+			complete := strings.Index(out, "Builder loop complete. 0 assertions completed.")
+			if agentDone < 0 || complete < agentDone {
+				t.Fatalf("loop must wait for the agent and then print the count:\n%s", out)
+			}
+			if command[0] != "loop" {
+				return
+			}
+			show := exec.Command("git", "show", "HEAD:change.txt")
+			show.Dir = dir
+			if got, err := show.CombinedOutput(); err != nil || string(got) != "change" {
+				t.Fatalf("commit step must commit the interrupted build: %v %q\n%s", err, got, out)
+			}
+		})
+	}
+}
+
 // A Ctrl+C that reaches the loop during the commit step must not leave git
 // running: the loop waits for the step, then exits. Before the fix the loop
 // exited at once, and the orphan git wrote to .git while t.TempDir removed
