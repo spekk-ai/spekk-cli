@@ -4,6 +4,7 @@ type: code_spec_misalignment
 severity: medium
 status: open
 created: 2026-12-12T12:00:00Z
+announced: 2026-12-12T20:02:40Z
 affected:
   - internal/agent/builder.go
   - internal/agent/loop.go
