@@ -2,7 +2,7 @@
 slug: builder-loops-ignore-second-ctrl-c
 type: code_spec_misalignment
 severity: medium
-status: open
+status: resolved
 created: 2026-12-12T12:00:00Z
 announced: 2026-12-12T20:02:40Z
 affected:

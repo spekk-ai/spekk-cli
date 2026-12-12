@@ -15,7 +15,7 @@ When continuous `spekk builder` (no `--once`) receives SIGTERM while a builder a
 - When SIGTERM reaches only the `spekk builder` process (for example, `kill -TERM <pid>`) during an active build, the command forwards SIGTERM to the builder agent and waits for the agent to exit.
 - After the agent exits, the command does not start another builder agent. It prints the completion-count line and exits with status 0. The count does not include the interrupted build.
 - A second SIGINT or SIGTERM while the command waits for the agent exits the command at once with status 128 plus the signal number.
-- Ctrl+C (SIGINT) during an active build behaves as before: it goes to the agent, and the command keeps running after the agent exits (`exit-when-done-flag`).
+- One Ctrl+C (SIGINT) during an active build behaves as before: it goes to the agent, and the command keeps running after the agent exits (`exit-when-done-flag`).
 - SIGTERM when no builder agent runs, and `spekk builder --once`, behave as before.
 
 **Tests:** cmd/spekk/builder_loop_exit_test.go (TestLoopBuilderSigtermDuringBuildWaitsForAgent/builder, TestAgentLoopSignalsKeepOldBehavior)
