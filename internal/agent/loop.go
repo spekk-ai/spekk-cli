@@ -63,6 +63,13 @@ func gitStageSpecsAndCommit(message string) (bool, error) {
 	return true, nil
 }
 
+// stopHint is the start-up hint of the continuous builder loops.
+const stopHint = "Ctrl+C interrupts the current build. Press it again to stop after this build."
+
+// stopAfterBuildMessage is printed when a second Ctrl+C stops a continuous
+// builder loop after the current build.
+const stopAfterBuildMessage = "\nReceived SIGINT again. Stopping after this build..."
+
 // formatLoopComplete reports the number of successful builds in this run.
 func formatLoopComplete(count int64) string {
 	noun := "assertions"
@@ -84,6 +91,11 @@ type agentStop struct {
 	// interrupted is set when SIGINT reaches the running agent, and reset
 	// when the next agent starts.
 	interrupted bool
+	// stopOnSecondInterrupt is set by a continuous builder loop. Then a
+	// second SIGINT to the same running agent sets afterBuild: the loop
+	// finishes that build and then stops.
+	stopOnSecondInterrupt bool
+	afterBuild            bool
 	// started is set by afterStart. Only the loop goroutine uses it.
 	started bool
 	active  *processHolder
@@ -103,7 +115,7 @@ func newAgentStop() *agentStop {
 // s.active, then calls endLaunch. When it returns false, the loop stops.
 func (s *agentStop) beginLaunch() bool {
 	s.launch.Lock()
-	if s.stopping {
+	if s.stopping || s.afterBuild {
 		s.launch.Unlock()
 		return false
 	}
@@ -125,7 +137,8 @@ func (s *agentStop) endLaunch() bool {
 
 // handle sends sig to the running agent and reports whether an agent runs.
 // If interrupt is true and an agent runs, the loop continues after the agent
-// exits. In all other cases the loop stops: no agent starts after handle.
+// exits, unless the signal is a second interrupt that sets afterBuild. In
+// all other cases the loop stops: no agent starts after handle.
 func (s *agentStop) handle(sig os.Signal, interrupt bool) bool {
 	s.launch.Lock()
 	defer s.launch.Unlock()
@@ -134,6 +147,9 @@ func (s *agentStop) handle(sig os.Signal, interrupt bool) bool {
 		s.stopping = true
 	}
 	if interrupt && running {
+		if s.interrupted && s.stopOnSecondInterrupt {
+			s.afterBuild = true
+		}
 		s.interrupted = true
 	}
 	if running {
@@ -147,6 +163,14 @@ func (s *agentStop) wasInterrupted() bool {
 	s.launch.Lock()
 	defer s.launch.Unlock()
 	return s.interrupted
+}
+
+// stopsAfterBuild reports whether a second interrupt asked the loop to stop
+// after the current build.
+func (s *agentStop) stopsAfterBuild() bool {
+	s.launch.Lock()
+	defer s.launch.Unlock()
+	return s.afterBuild
 }
 
 // exitOnNextSignal waits for one more signal on sigCh, then exits at once
@@ -165,12 +189,13 @@ func exitOnNextSignal(sigCh <-chan os.Signal) {
 func RunBuilderLoop(installDir string, exitWhenDone bool) {
 	colorLog(colorCyan, "Starting Builder Loop...")
 	colorLog(colorBlue, "This will continuously get next assertions and implement them.")
-	colorLog(colorYellow, "Press Ctrl+C to exit gracefully.")
+	colorLog(colorYellow, stopHint)
 
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 	defer signal.Stop(sigCh)
 	stop := newAgentStop()
+	stop.stopOnSecondInterrupt = true
 	// steps is locked while the loop runs a child other than the builder
 	// agent: spekk next, or the git commands of the commit step. When the
 	// loop exits on a signal, it locks steps first, so it does not exit
@@ -187,9 +212,15 @@ func RunBuilderLoop(installDir string, exitWhenDone bool) {
 		for sig := range sigCh {
 			interrupt := sig == syscall.SIGINT
 			if stop.handle(sig, interrupt) {
-				if interrupt {
+				if interrupt && !stop.stopsAfterBuild() {
 					colorLog(colorYellow, "\nInterrupting current build...")
 					continue
+				}
+				if interrupt {
+					// The loop sees the stop after the commit step of
+					// this build, and exits there.
+					colorLog(colorYellow, stopAfterBuildMessage)
+					exitOnNextSignal(sigCh)
 				}
 				// SIGTERM during a build: the agent stops first. The loop
 				// sees the stop when launchClaude returns, and exits there
@@ -312,6 +343,12 @@ func RunBuilderLoop(installDir string, exitWhenDone bool) {
 			colorLog(colorGreen, "Changes committed successfully")
 		} else {
 			colorLog(colorYellow, "No changes to commit")
+		}
+
+		// A second Ctrl+C during the build stops the loop here, after the
+		// commit step.
+		if stop.stopsAfterBuild() {
+			exitAfterSteps()
 		}
 
 		// Brief pause

@@ -358,6 +358,7 @@ func RunBuilder(args []string, installDir string) {
 	// Non-interactive modes: manage SIGINT. Continuous mode also manages
 	// SIGTERM during a build.
 	stop := newAgentStop()
+	stop.stopOnSecondInterrupt = !cfg.Once
 	var completed atomic.Int64
 
 	sigCh := make(chan os.Signal, 1)
@@ -387,7 +388,13 @@ func RunBuilder(args []string, installDir string) {
 				select {}
 			}
 			if stop.handle(sig, true) {
-				colorLog(colorYellow, "\nInterrupting current build...")
+				if !stop.stopsAfterBuild() {
+					colorLog(colorYellow, "\nInterrupting current build...")
+					continue
+				}
+				// The loop sees the stop after this build, and exits there.
+				colorLog(colorYellow, stopAfterBuildMessage)
+				exitOnNextSignal(sigCh)
 			} else {
 				colorLog(colorYellow, "\nReceived SIGINT. Exiting gracefully...")
 				if !cfg.Once {
@@ -405,7 +412,7 @@ func RunBuilder(args []string, installDir string) {
 		colorLog(colorCyan, "Starting Builder Agent (single build)...")
 	} else {
 		colorLog(colorCyan, "Starting Builder Agent (continuous mode)...")
-		colorLog(colorYellow, "Press Ctrl+C to exit gracefully.")
+		colorLog(colorYellow, stopHint)
 	}
 
 	spekkBin := findSpekkBin()
@@ -565,6 +572,12 @@ func RunBuilder(args []string, installDir string) {
 				os.Exit(0)
 			}
 			os.Exit(1)
+		}
+
+		// A second Ctrl+C during the build stops the loop after it.
+		if stop.stopsAfterBuild() {
+			colorLog(colorGreen, formatLoopComplete(completed.Load()))
+			os.Exit(0)
 		}
 
 		// Brief pause before next iteration
