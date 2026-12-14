@@ -4,6 +4,7 @@ type: outdated_specs
 severity: medium
 status: open
 created: 2026-12-14T12:00:00Z
+announced: 2026-12-14T20:08:15Z
 affected:
   - specs/builder-cli-flags/assertions/all-flag.md
   - specs/builder-cli-flags/assertions/second-interrupt-stops-builder-loop.md
