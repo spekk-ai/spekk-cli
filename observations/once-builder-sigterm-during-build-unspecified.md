@@ -2,7 +2,7 @@
 slug: once-builder-sigterm-during-build-unspecified
 type: underspecified_spec
 severity: medium
-status: open
+status: resolved
 created: 2026-12-16T12:00:00Z
 announced: 2026-12-16T20:03:43Z
 affected:
