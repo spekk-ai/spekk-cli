@@ -355,17 +355,13 @@ func RunBuilder(args []string, installDir string) {
 		return
 	}
 
-	// Non-interactive modes: manage SIGINT. Continuous mode also manages
-	// SIGTERM during a build.
+	// Non-interactive modes: manage SIGINT, and SIGTERM during a build.
 	stop := newAgentStop()
 	stop.stopOnSecondInterrupt = !cfg.Once
 	var completed atomic.Int64
 
 	sigCh := make(chan os.Signal, 1)
-	signal.Notify(sigCh, syscall.SIGINT)
-	if !cfg.Once {
-		signal.Notify(sigCh, syscall.SIGTERM)
-	}
+	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 	go func() {
 		for sig := range sigCh {
 			if sig == syscall.SIGTERM {
@@ -543,6 +539,10 @@ func RunBuilder(args []string, installDir string) {
 		)
 		if stop.endLaunch() {
 			colorLog(colorYellow, "Builder agent stopped")
+			if cfg.Once {
+				// The stopped build did not finish.
+				os.Exit(1)
+			}
 			colorLog(colorGreen, formatLoopComplete(completed.Load()))
 			os.Exit(0)
 		}

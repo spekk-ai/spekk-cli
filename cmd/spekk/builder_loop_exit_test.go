@@ -769,7 +769,8 @@ exit $rc
 // before the loop exits. Before the fix each command exited at once (status
 // 0, or 143 for spekk builder), and the agent kept running and writing to
 // the repository. The fake agent exits 0, so a count of 1 would show that
-// the loop counted the interrupted build.
+// the loop counted the interrupted build. spekk builder --once exits 1
+// after the agent exits, because the build did not finish.
 func TestLoopBuilderSigtermDuringBuildWaitsForAgent(t *testing.T) {
 	bin := buildBuilderLoopCLI(t)
 	commands := []struct {
@@ -777,10 +778,14 @@ func TestLoopBuilderSigtermDuringBuildWaitsForAgent(t *testing.T) {
 		// launch is the line that the command prints for each agent start,
 		// and commit is the first line of its commit step ("" if none).
 		launch, commit, complete string
+		// exit is the exit status after the agent exits.
+		exit int
 	}{
-		{[]string{"loop", "builder"}, "Launching Builder Agent...", "Committing changes...", "Builder loop complete. 0 assertions completed."},
-		{[]string{"builder"}, "Launching Claude Code Builder Agent...", "", "Builder loop complete. 0 assertions completed."},
-		{[]string{"loop", "coach"}, "Launching Coach Agent...", "Checking for new specs to commit...", ""},
+		{[]string{"loop", "builder"}, "Launching Builder Agent...", "Committing changes...", "Builder loop complete. 0 assertions completed.", 0},
+		{[]string{"builder"}, "Launching Claude Code Builder Agent...", "", "Builder loop complete. 0 assertions completed.", 0},
+		// --once prints no completion count, and the stopped build exits 1.
+		{[]string{"builder", "--once"}, "Launching Claude Code Builder Agent...", "", "", 1},
+		{[]string{"loop", "coach"}, "Launching Coach Agent...", "Checking for new specs to commit...", "", 0},
 	}
 	for _, c := range commands {
 		t.Run(strings.Join(c.args, " "), func(t *testing.T) {
@@ -793,7 +798,7 @@ func TestLoopBuilderSigtermDuringBuildWaitsForAgent(t *testing.T) {
 					name = "second " + second.String()
 				}
 				t.Run(name, func(t *testing.T) {
-					sigtermDuringBuild(t, bin, c.args, c.launch, c.commit, c.complete, second)
+					sigtermDuringBuild(t, bin, c.args, c.launch, c.commit, c.complete, c.exit, second)
 				})
 			}
 		})
@@ -801,8 +806,9 @@ func TestLoopBuilderSigtermDuringBuildWaitsForAgent(t *testing.T) {
 }
 
 // sigtermDuringBuild sends SIGTERM to the command while its fake agent
-// runs, and then the second signal (if not nil).
-func sigtermDuringBuild(t *testing.T, bin string, args []string, launch, commit, complete string, second os.Signal) {
+// runs, and then the second signal (if not nil). Without a second signal,
+// the command must exit with status exit after the agent exits.
+func sigtermDuringBuild(t *testing.T, bin string, args []string, launch, commit, complete string, exit int, second os.Signal) {
 	dir := builderLoopFixture(t, true)
 	fakeDir := t.TempDir()
 	pidFile := filepath.Join(fakeDir, "agent_pid")
@@ -926,8 +932,14 @@ exit 1
 	}
 	err = cmd.Wait()
 	out := output.String()
-	if err != nil {
-		t.Fatalf("loop must exit 0 after the agent exits: %v\n%s", err, out)
+	got := 0
+	if exitErr, ok := err.(*exec.ExitError); ok {
+		got = exitErr.ExitCode()
+	} else if err != nil {
+		t.Fatal(err)
+	}
+	if got != exit || strings.Contains(out, "Builder agent completed work") {
+		t.Fatalf("loop must exit %d after the agent exits, and not report a completed build: %v\n%s", exit, err, out)
 	}
 	// The agent holds the stdout pipe until it exits, so the test
 	// reads its AGENT_DONE line also when the loop exited first. Only
@@ -1082,6 +1094,14 @@ func TestAgentLoopSignalsKeepOldBehavior(t *testing.T) {
 		cmd := exec.CommandContext(ctx, bin, args...)
 		cmd.Dir = dir
 		cmd.Env = append(os.Environ(), "PATH="+fakeDir+string(os.PathListSeparator)+os.Getenv("PATH"), "RELEASE="+release)
+		// stdin stays open and empty, so a --confirm prompt waits.
+		stdin, stdinW, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer stdin.Close()
+		defer stdinW.Close()
+		cmd.Stdin = stdin
 		// Wait closes the read end of a StdoutPipe and can lose lines that
 		// are still in the pipe, so the test uses its own pipe.
 		stdout, w, err := os.Pipe()
@@ -1131,6 +1151,19 @@ func TestAgentLoopSignalsKeepOldBehavior(t *testing.T) {
 		}
 		if ws, ok := exit.Sys().(syscall.WaitStatus); !ok || !ws.Signaled() || ws.Signal() != syscall.SIGTERM {
 			t.Fatalf("builder must end by SIGTERM: %v\n%s", err, out)
+		}
+	})
+
+	t.Run("builder --once SIGTERM without agent ends the process", func(t *testing.T) {
+		// --confirm makes --once wait for an answer before it starts an
+		// agent, so SIGTERM arrives when no agent runs.
+		out, err := run(t, builderLoopFixture(t, true), []string{"builder", "--once", "--confirm"}, nil, map[string]os.Signal{"Spec: sample": syscall.SIGTERM})
+		exit, ok := err.(*exec.ExitError)
+		if !ok {
+			t.Fatalf("builder --once must end by SIGTERM: %v\n%s", err, out)
+		}
+		if ws, ok := exit.Sys().(syscall.WaitStatus); !ok || !ws.Signaled() || ws.Signal() != syscall.SIGTERM {
+			t.Fatalf("builder --once must end by SIGTERM: %v\n%s", err, out)
 		}
 	})
 
