@@ -4,6 +4,7 @@ type: underspecified_spec
 severity: medium
 status: open
 created: 2026-12-16T12:00:00Z
+announced: 2026-12-16T20:03:43Z
 affected:
   - internal/agent/builder.go
   - specs/builder-cli-flags/assertions/builder-sigterm-during-build.md
