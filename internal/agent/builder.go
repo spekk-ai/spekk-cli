@@ -357,7 +357,9 @@ func RunBuilder(args []string, installDir string) {
 
 	// Non-interactive modes: manage SIGINT, and SIGTERM during a build.
 	stop := newAgentStop()
-	stop.stopOnSecondInterrupt = !cfg.Once
+	// A second SIGINT during a build sets afterBuild, also in --once: the
+	// command waits for the agent, and a further signal exits at once.
+	stop.stopOnSecondInterrupt = true
 	var completed atomic.Int64
 
 	sigCh := make(chan os.Signal, 1)

@@ -66,8 +66,8 @@ func gitStageSpecsAndCommit(message string) (bool, error) {
 // stopHint is the start-up hint of the continuous builder loops.
 const stopHint = "Ctrl+C interrupts the current build. Press it again to stop after this build."
 
-// stopAfterBuildMessage is printed when a second Ctrl+C stops a continuous
-// builder loop after the current build.
+// stopAfterBuildMessage is printed when a second Ctrl+C stops a builder
+// command after the current build.
 const stopAfterBuildMessage = "\nReceived SIGINT again. Stopping after this build..."
 
 // formatLoopComplete reports the number of successful builds in this run.
@@ -91,8 +91,8 @@ type agentStop struct {
 	// interrupted is set when SIGINT reaches the running agent, and reset
 	// when the next agent starts.
 	interrupted bool
-	// stopOnSecondInterrupt is set by a continuous builder loop. Then a
-	// second SIGINT to the same running agent sets afterBuild: the loop
+	// stopOnSecondInterrupt is set by the builder commands. Then a second
+	// SIGINT to the same running agent sets afterBuild: the command
 	// finishes that build and then stops.
 	stopOnSecondInterrupt bool
 	afterBuild            bool
