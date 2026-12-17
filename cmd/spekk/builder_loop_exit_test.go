@@ -369,8 +369,7 @@ exit 1
 // and exits 0 with the count. The fake agent ignores the first SIGINT and
 // exits only after the second. The assertion stays not_started, so a loop
 // that continues starts a second build, and the test stops it at once.
-// spekk builder --once keeps its old behavior: it exits 1 as an interrupted
-// build, and a second SIGINT only interrupts again.
+// TestOnceBuilderSignalsDuringBuild covers spekk builder --once.
 func TestBuildersStopAfterBuildOnSecondInterrupt(t *testing.T) {
 	bin := buildBuilderLoopCLI(t)
 	fake := `#!/bin/sh
@@ -391,7 +390,7 @@ printf done > "$FIRST_DONE"
 printf 'AGENT_DONE\n'
 exit 130
 `
-	for _, command := range [][]string{{"loop", "builder"}, {"builder"}, {"builder", "--once"}} {
+	for _, command := range [][]string{{"loop", "builder"}, {"builder"}} {
 		t.Run(strings.Join(command, " "), func(t *testing.T) {
 			dir := builderLoopFixture(t, true)
 			fakeDir := t.TempDir()
@@ -427,12 +426,6 @@ exit 130
 			}
 			err = cmd.Wait()
 			out := output.String()
-			if len(command) == 2 && command[1] == "--once" {
-				if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != 1 || strings.Count(out, "Interrupting current build...") != 2 || !strings.Contains(out, "Builder agent was interrupted") {
-					t.Fatalf("--once must report two interrupts of one build and exit 1: %v\n%s", err, out)
-				}
-				return
-			}
 			if err != nil {
 				t.Fatalf("second Ctrl+C must stop the loop with status 0 after the build: %v\n%s", err, out)
 			}
@@ -451,6 +444,167 @@ exit 130
 			show.Dir = dir
 			if got, err := show.CombinedOutput(); err != nil || string(got) != "change" {
 				t.Fatalf("commit step must commit the interrupted build: %v %q\n%s", err, got, out)
+			}
+		})
+	}
+}
+
+// spekk builder --once sends the first two SIGINTs of a build to the agent,
+// waits for the agent, and exits 1. After the second SIGINT, a further SIGINT
+// or SIGTERM exits at once with status 128 plus the signal number, so Ctrl+C
+// alone ends --once by the third press. SIGTERM after one SIGINT goes to the
+// agent, and the command waits for it and exits 1. The fake agent survives
+// SIGINT and SIGTERM, and exits only when the test releases it.
+func TestOnceBuilderSignalsDuringBuild(t *testing.T) {
+	bin := buildBuilderLoopCLI(t)
+	cases := []struct {
+		name    string
+		signals []os.Signal
+		// exit 1 means that each signal reaches the agent and the command
+		// waits for it. Another exit means that the last signal exits at
+		// once while the agent runs.
+		exit int
+	}{
+		{"second SIGINT waits for agent", []os.Signal{os.Interrupt, os.Interrupt}, 1},
+		{"third SIGINT exits at once", []os.Signal{os.Interrupt, os.Interrupt, os.Interrupt}, 130},
+		{"SIGTERM after second SIGINT exits at once", []os.Signal{os.Interrupt, os.Interrupt, syscall.SIGTERM}, 143},
+		{"SIGTERM after first SIGINT waits for agent", []os.Signal{os.Interrupt, syscall.SIGTERM}, 1},
+	}
+	fake := `#!/bin/sh
+trap 'printf "AGENT_SIGNAL\n"' INT TERM
+printf '%s' "$$" > "$AGENT_PID"
+printf 'AGENT_READY\n'
+i=0
+while [ ! -e "$RELEASE" ] && [ "$i" -lt 100 ]; do
+  sleep 0.05
+  i=$((i + 1))
+done
+printf 'AGENT_DONE\n'
+exit 130
+`
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			dir := builderLoopFixture(t, true)
+			fakeDir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(fakeDir, "claude"), []byte(fake), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			pidFile := filepath.Join(fakeDir, "agent_pid")
+			release := filepath.Join(fakeDir, "release")
+			agentGone := false
+			t.Cleanup(func() {
+				_ = os.WriteFile(release, nil, 0o644)
+				if agentGone {
+					return
+				}
+				if data, err := os.ReadFile(pidFile); err == nil {
+					if pid, err := strconv.Atoi(string(data)); err == nil {
+						_ = syscall.Kill(pid, syscall.SIGKILL)
+					}
+				}
+			})
+			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, bin, "builder", "--once")
+			cmd.Dir = dir
+			cmd.Env = append(os.Environ(), "PATH="+fakeDir+string(os.PathListSeparator)+os.Getenv("PATH"), "AGENT_PID="+pidFile, "RELEASE="+release)
+			// The agent keeps the write end open after the command exits, so
+			// the test reads the pipe itself and waits for the command apart.
+			r, w, err := os.Pipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer r.Close()
+			cmd.Stdout = w
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			w.Close()
+			lines := make(chan string)
+			go func() {
+				scanner := bufio.NewScanner(r)
+				for scanner.Scan() {
+					lines <- scanner.Text()
+				}
+				close(lines)
+			}()
+			waited := make(chan error, 1)
+			go func() { waited <- cmd.Wait() }()
+			var output strings.Builder
+			sent := 0
+			send := func() {
+				if err := cmd.Process.Signal(c.signals[sent]); err != nil {
+					t.Fatal(err)
+				}
+				sent++
+			}
+		read:
+			for {
+				select {
+				case line, ok := <-lines:
+					if !ok {
+						lines = nil
+						continue
+					}
+					output.WriteString(line + "\n")
+					switch {
+					case strings.Contains(line, "AGENT_READY"), strings.Contains(line, "AGENT_SIGNAL") && sent < len(c.signals):
+						send()
+					case strings.Contains(line, "AGENT_SIGNAL") && c.exit == 1:
+						// Each signal reached the agent: let it exit.
+						if err := os.WriteFile(release, nil, 0o644); err != nil {
+							t.Fatal(err)
+						}
+					}
+				case err = <-waited:
+					break read
+				case <-ctx.Done():
+					t.Fatalf("builder --once timed out:\n%s", output.String())
+				}
+			}
+			agentRuns := false
+			if data, readErr := os.ReadFile(pidFile); readErr == nil {
+				if pid, atoiErr := strconv.Atoi(string(data)); atoiErr == nil {
+					agentRuns = syscall.Kill(pid, 0) == nil
+				}
+			}
+			// Read the rest of the output. The agent ends the pipe when it
+			// exits.
+			_ = os.WriteFile(release, nil, 0o644)
+			for lines != nil {
+				line, ok := <-lines
+				if !ok {
+					break
+				}
+				output.WriteString(line + "\n")
+			}
+			agentGone = true
+			out := output.String()
+			got := 0
+			if exitErr, ok := err.(*exec.ExitError); ok {
+				got = exitErr.ExitCode()
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			if sent != len(c.signals) || got != c.exit {
+				t.Fatalf("builder --once sent %d of %d signals and exited %d, want %d:\n%s", sent, len(c.signals), got, c.exit, out)
+			}
+			if c.exit != 1 {
+				if !agentRuns {
+					t.Fatalf("builder --once waited for the agent after the last signal:\n%s", out)
+				}
+				return
+			}
+			if strings.Count(out, "AGENT_SIGNAL") != len(c.signals) || strings.Contains(out, "Builder agent completed work") {
+				t.Fatalf("builder --once must send each signal to the agent and not report a completed build:\n%s", out)
+			}
+			agentDone := strings.Index(out, "AGENT_DONE")
+			report := strings.Index(out, "Builder agent was interrupted")
+			if c.signals[len(c.signals)-1] == syscall.SIGTERM {
+				report = strings.Index(out, "Builder agent stopped")
+			}
+			if agentDone < 0 || report < agentDone {
+				t.Fatalf("builder --once must wait for the agent and then report the build:\n%s", out)
 			}
 		})
 	}
