@@ -510,7 +510,7 @@ The builder needs the `claude` command on your `PATH`. Each build runs `claude -
 2. Launches Claude Code with the builder prompt. The agent reads the assertion, writes tests where they apply, implements the change, runs the tests, runs `spekk validate`, and commits.
 3. Waits one second and repeats, until `spekk next` reports nothing ready. It then waits five seconds and asks again.
 
-In `--once` mode the exit code is 0 when the build succeeded and 1 when it did not. A skill name as the first positional argument launches one Claude Code session with that skill active, and no loop.
+In `--once` mode the exit code is 0 when the build succeeded and 1 when it did not. A skill name as the first positional argument launches one Claude Code session with that skill active, and no loop. A skill run handles signals like `--once`: SIGINT or SIGTERM while the agent runs goes to the agent, and the command waits for the agent to exit, does not print `Builder agent completed skill work`, and exits with status 1. After a SIGTERM, or after a second Ctrl+C, a further SIGINT or SIGTERM exits at once with status 128 plus the signal number. A skill run that no signal interrupts exits with status 0.
 
 ??? info "Lean testing"
 

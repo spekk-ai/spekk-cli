@@ -141,23 +141,34 @@ func TestBuilderLoopExitWhenDone(t *testing.T) {
 // An interrupted spekk builder --once build exits 1 and reports the
 // interruption, whatever the exit status of the agent. An agent that handles
 // Ctrl+C and exits 0 (an interactive claude session does this) must not make
-// the build succeed.
+// the build succeed. A skill run (spekk builder signal-check) does the same.
 func TestOnceBuilderReportsInterruptedBuild(t *testing.T) {
 	bin := buildBuilderLoopCLI(t)
-	for _, trapStatus := range []int{0, 130} {
-		t.Run("agent exits "+strconv.Itoa(trapStatus), func(t *testing.T) {
+	for _, c := range []struct {
+		args       []string
+		trapStatus int
+	}{
+		{[]string{"builder", "--once"}, 0},
+		{[]string{"builder", "--once"}, 130},
+		{[]string{"builder", "signal-check"}, 0},
+		{[]string{"builder", "signal-check"}, 130},
+	} {
+		trapStatus := c.trapStatus
+		t.Run(strings.Join(c.args, " ")+" agent exits "+strconv.Itoa(trapStatus), func(t *testing.T) {
 			dir := builderLoopFixture(t, true)
 			fakeDir := t.TempDir()
 			fake := "#!/bin/sh\ntrap 'exit " + strconv.Itoa(trapStatus) + "' INT\nprintf 'CHILD_READY\\n'\ni=0\nwhile [ \"$i\" -lt 30 ]; do sleep 0.1; i=$((i + 1)); done\nexit 1\n"
 			if err := os.WriteFile(filepath.Join(fakeDir, "claude"), []byte(fake), 0o755); err != nil {
 				t.Fatal(err)
 			}
-			out, err := interruptWaitingBuilderLoop(bin, dir, []string{"builder", "--once"}, "CHILD_READY", fakeDir)
+			out, err := interruptWaitingBuilderLoop(bin, dir, c.args, "CHILD_READY", fakeDir)
 			if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != 1 {
-				t.Fatalf("interrupted --once build must exit 1: %v\n%s", err, out)
+				t.Fatalf("interrupted %s run must exit 1: %v\n%s", strings.Join(c.args, " "), err, out)
 			}
-			if !strings.Contains(out, "Builder agent was interrupted") || strings.Contains(out, "Builder agent completed work") {
-				t.Fatalf("interrupted --once build must report the interruption:\n%s", out)
+			// "Builder agent completed" also matches the skill run line
+			// "Builder agent completed skill work".
+			if !strings.Contains(out, "Builder agent was interrupted") || strings.Contains(out, "Builder agent completed") {
+				t.Fatalf("interrupted %s run must report the interruption:\n%s", strings.Join(c.args, " "), out)
 			}
 		})
 	}
@@ -165,30 +176,38 @@ func TestOnceBuilderReportsInterruptedBuild(t *testing.T) {
 
 // A --once build that no signal interrupts keeps its exit status: 0 and
 // the success line when the agent exits 0, 1 and the failure line when the
-// agent exits 1. Neither build reports an interruption.
+// agent exits 1. Neither build reports an interruption. A skill run that no
+// signal interrupts keeps its old result too: exit 0 in both cases, and the
+// success line only when the agent exits 0.
 func TestOnceBuilderUninterruptedBuildExitCodes(t *testing.T) {
 	bin := buildBuilderLoopCLI(t)
+	once := []string{"builder", "--once"}
+	skill := []string{"builder", "signal-check"}
 	for _, tc := range []struct {
 		name, fake, line string
+		args             []string
 		exit             int
 	}{
-		{"agent completes work", "#!/bin/sh\nset -e\nf=specs/sample/assertions/work.md\nsed 's/status: not_started/status: done/' \"$f\" > \"$f.tmp\"\nmv \"$f.tmp\" \"$f\"\n", "Builder agent completed work", 0},
-		{"agent fails", "#!/bin/sh\nexit 1\n", "Build did not succeed.", 1},
+		{"agent completes work", "#!/bin/sh\nset -e\nf=specs/sample/assertions/work.md\nsed 's/status: not_started/status: done/' \"$f\" > \"$f.tmp\"\nmv \"$f.tmp\" \"$f\"\n", "Builder agent completed work", once, 0},
+		{"agent fails", "#!/bin/sh\nexit 1\n", "Build did not succeed.", once, 1},
+		{"skill run agent completes work", "#!/bin/sh\nexit 0\n", "Builder agent completed skill work", skill, 0},
+		{"skill run agent fails", "#!/bin/sh\nexit 1\n", "Claude Code exited with code 1", skill, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fakeDir := t.TempDir()
 			if err := os.WriteFile(filepath.Join(fakeDir, "claude"), []byte(tc.fake), 0o755); err != nil {
 				t.Fatal(err)
 			}
-			out, err := runBuilderLoopCommandWithPath(bin, builderLoopFixture(t, true), []string{"builder", "--once"}, 3*time.Second, fakeDir)
+			out, err := runBuilderLoopCommandWithPath(bin, builderLoopFixture(t, true), tc.args, 3*time.Second, fakeDir)
 			exit := 0
 			if exitErr, ok := err.(*exec.ExitError); ok {
 				exit = exitErr.ExitCode()
 			} else if err != nil {
-				t.Fatalf("run --once: %v\n%s", err, out)
+				t.Fatalf("run %s: %v\n%s", strings.Join(tc.args, " "), err, out)
 			}
-			if exit != tc.exit || !strings.Contains(out, tc.line) || strings.Contains(out, "interrupted") {
-				t.Fatalf("uninterrupted --once build must exit %d and print %q, not an interruption: exit %d\n%s", tc.exit, tc.line, exit, out)
+			failed := !strings.Contains(tc.line, "completed")
+			if exit != tc.exit || !strings.Contains(out, tc.line) || strings.Contains(out, "interrupted") || failed && strings.Contains(out, "Builder agent completed") {
+				t.Fatalf("uninterrupted %s run must exit %d and print %q, not an interruption: exit %d\n%s", strings.Join(tc.args, " "), tc.exit, tc.line, exit, out)
 			}
 		})
 	}
@@ -459,16 +478,26 @@ func TestOnceBuilderSignalsDuringBuild(t *testing.T) {
 	bin := buildBuilderLoopCLI(t)
 	cases := []struct {
 		name    string
+		args    []string
 		signals []os.Signal
 		// exit 1 means that each signal reaches the agent and the command
 		// waits for it. Another exit means that the last signal exits at
 		// once while the agent runs.
 		exit int
 	}{
-		{"second SIGINT waits for agent", []os.Signal{os.Interrupt, os.Interrupt}, 1},
-		{"third SIGINT exits at once", []os.Signal{os.Interrupt, os.Interrupt, os.Interrupt}, 130},
-		{"SIGTERM after second SIGINT exits at once", []os.Signal{os.Interrupt, os.Interrupt, syscall.SIGTERM}, 143},
-		{"SIGTERM after first SIGINT waits for agent", []os.Signal{os.Interrupt, syscall.SIGTERM}, 1},
+		{"second SIGINT waits for agent", nil, []os.Signal{os.Interrupt, os.Interrupt}, 1},
+		{"third SIGINT exits at once", nil, []os.Signal{os.Interrupt, os.Interrupt, os.Interrupt}, 130},
+		{"SIGTERM after second SIGINT exits at once", nil, []os.Signal{os.Interrupt, os.Interrupt, syscall.SIGTERM}, 143},
+		{"SIGTERM after first SIGINT waits for agent", nil, []os.Signal{os.Interrupt, syscall.SIGTERM}, 1},
+	}
+	// A skill run handles the same signals in the same way
+	// (builder-skill-run-signals).
+	for i := range cases {
+		c := cases[i]
+		cases[i].args = []string{"builder", "--once"}
+		c.name = "skill run " + c.name
+		c.args = []string{"builder", "signal-check"}
+		cases = append(cases, c)
 	}
 	fake := `#!/bin/sh
 trap 'printf "AGENT_SIGNAL\n"' INT TERM
@@ -505,7 +534,8 @@ exit 130
 			})
 			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 			defer cancel()
-			cmd := exec.CommandContext(ctx, bin, "builder", "--once")
+			command := strings.Join(c.args, " ")
+			cmd := exec.CommandContext(ctx, bin, c.args...)
 			cmd.Dir = dir
 			cmd.Env = append(os.Environ(), "PATH="+fakeDir+string(os.PathListSeparator)+os.Getenv("PATH"), "AGENT_PID="+pidFile, "RELEASE="+release)
 			// The agent keeps the write end open after the command exits, so
@@ -559,7 +589,7 @@ exit 130
 				case err = <-waited:
 					break read
 				case <-ctx.Done():
-					t.Fatalf("builder --once timed out:\n%s", output.String())
+					t.Fatalf("%s timed out:\n%s", command, output.String())
 				}
 			}
 			agentRuns := false
@@ -587,16 +617,16 @@ exit 130
 				t.Fatal(err)
 			}
 			if sent != len(c.signals) || got != c.exit {
-				t.Fatalf("builder --once sent %d of %d signals and exited %d, want %d:\n%s", sent, len(c.signals), got, c.exit, out)
+				t.Fatalf("%s sent %d of %d signals and exited %d, want %d:\n%s", command, sent, len(c.signals), got, c.exit, out)
 			}
 			if c.exit != 1 {
 				if !agentRuns {
-					t.Fatalf("builder --once waited for the agent after the last signal:\n%s", out)
+					t.Fatalf("%s waited for the agent after the last signal:\n%s", command, out)
 				}
 				return
 			}
-			if strings.Count(out, "AGENT_SIGNAL") != len(c.signals) || strings.Contains(out, "Builder agent completed work") {
-				t.Fatalf("builder --once must send each signal to the agent and not report a completed build:\n%s", out)
+			if strings.Count(out, "AGENT_SIGNAL") != len(c.signals) || strings.Contains(out, "Builder agent completed") {
+				t.Fatalf("%s must send each signal to the agent and not report a completed build:\n%s", command, out)
 			}
 			agentDone := strings.Index(out, "AGENT_DONE")
 			report := strings.Index(out, "Builder agent was interrupted")
@@ -604,7 +634,7 @@ exit 130
 				report = strings.Index(out, "Builder agent stopped")
 			}
 			if agentDone < 0 || report < agentDone {
-				t.Fatalf("builder --once must wait for the agent and then report the build:\n%s", out)
+				t.Fatalf("%s must wait for the agent and then report the build:\n%s", command, out)
 			}
 		})
 	}
@@ -939,6 +969,8 @@ func TestLoopBuilderSigtermDuringBuildWaitsForAgent(t *testing.T) {
 		{[]string{"builder"}, "Launching Claude Code Builder Agent...", "", "Builder loop complete. 0 assertions completed.", 0},
 		// --once prints no completion count, and the stopped build exits 1.
 		{[]string{"builder", "--once"}, "Launching Claude Code Builder Agent...", "", "", 1},
+		// A skill run is like --once (builder-skill-run-signals).
+		{[]string{"builder", "signal-check"}, "Starting Builder Agent with skill: signal-check", "", "", 1},
 		{[]string{"loop", "coach"}, "Launching Coach Agent...", "Checking for new specs to commit...", "", 0},
 	}
 	for _, c := range commands {
@@ -1092,7 +1124,8 @@ exit 1
 	} else if err != nil {
 		t.Fatal(err)
 	}
-	if got != exit || strings.Contains(out, "Builder agent completed work") {
+	// "Builder agent completed" also matches the skill run line.
+	if got != exit || strings.Contains(out, "Builder agent completed") {
 		t.Fatalf("loop must exit %d after the agent exits, and not report a completed build: %v\n%s", exit, err, out)
 	}
 	// The agent holds the stdout pipe until it exits, so the test
@@ -1182,8 +1215,11 @@ func builderLoopFixture(t *testing.T, ready bool) string {
 	t.Helper()
 	dir := t.TempDir()
 	assertionDir := filepath.Join(dir, "specs", "sample", "assertions")
-	if err := os.MkdirAll(assertionDir, 0o755); err != nil {
-		t.Fatal(err)
+	skillDir := filepath.Join(dir, ".spekk", "skills", "builder")
+	for _, d := range []string{assertionDir, skillDir} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
 	}
 	parent := "---\nid: sample\ncreated: 2026-10-28T00:00:00Z\npriority: 1\n---\n\n# Sample\n"
 	assertion := "---\nid: work\nparent: sample\ncreated: 2026-10-28T00:00:00Z\npriority: 1\nstatus: done\n---\n\n# Work\n"
@@ -1193,6 +1229,8 @@ func builderLoopFixture(t *testing.T, ready bool) string {
 	for path, data := range map[string]string{
 		filepath.Join(dir, "specs", "sample", "sample.md"): parent,
 		filepath.Join(assertionDir, "work.md"):             assertion,
+		// A project skill for the skill run spekk builder signal-check.
+		filepath.Join(skillDir, "signal-check.md"): "# Signal check\n",
 	} {
 		if err := os.WriteFile(path, []byte(data), 0o644); err != nil {
 			t.Fatal(err)

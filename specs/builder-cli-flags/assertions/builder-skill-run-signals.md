@@ -3,7 +3,7 @@ id: builder-skill-run-signals
 parent: builder-cli-flags
 created: 2026-12-18T12:00:00Z
 priority: 1
-status: not_started
+status: done
 ---
 
 # `spekk builder <skill>` does not leave a builder agent running when a signal stops it
@@ -17,3 +17,5 @@ A skill run (`spekk builder <skill>`) launches the builder agent once and then e
 - A skill run that a signal interrupted does not print `Builder agent completed skill work`, whatever the exit status of the agent.
 - A skill run that no signal interrupts behaves as before.
 - `docs/cli-reference.md` states this behavior.
+
+**Tests:** cmd/spekk/builder_loop_exit_test.go (TestLoopBuilderSigtermDuringBuildWaitsForAgent/builder_signal-check for SIGTERM, and a second SIGINT or SIGTERM; TestOnceBuilderSignalsDuringBuild/skill_run_* for SIGINT, a second SIGINT, and a further signal; TestOnceBuilderReportsInterruptedBuild/builder_signal-check_* for an interrupted agent that exits 0 or 130; TestOnceBuilderUninterruptedBuildExitCodes/skill_run_* for a skill run that no signal interrupts)

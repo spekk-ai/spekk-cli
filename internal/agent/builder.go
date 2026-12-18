@@ -311,8 +311,10 @@ func RunBuilder(args []string, installDir string) {
 		return
 	}
 
-	// Skill subcommand
+	// Skill subcommand. A skill run launches the agent once, after the
+	// signal handler below is set up (builder-skill-run-signals).
 	skillName := ExtractSkillArg(args)
+	skillMessage := ""
 	if skillName != "" {
 		sr := &cli.SkillResolver{
 			Cwd:        cwd(),
@@ -334,22 +336,12 @@ func RunBuilder(args []string, installDir string) {
 				colorLog(colorRed, fmt.Sprintf("Error: %s", err))
 				os.Exit(1)
 			}
-			message += skillMsg
-
-			success, err := launchClaude([]string{"--dangerously-skip-permissions", message}, nil)
-			if err != nil {
-				colorLog(colorRed, fmt.Sprintf("Error: %s", err))
-				os.Exit(1)
-			}
-			if success {
-				colorLog(colorGreen, "Builder agent completed skill work")
-			}
-			return
+			skillMessage = message + skillMsg
 		}
 	}
 
 	// Interactive mode: suppress SIGINT, let claude handle it
-	if cfg.Interactive {
+	if cfg.Interactive && skillMessage == "" {
 		signal.Ignore(syscall.SIGINT)
 		launchInteractiveBuilder(cfg)
 		return
@@ -395,13 +387,41 @@ func RunBuilder(args []string, installDir string) {
 				exitOnNextSignal(sigCh)
 			} else {
 				colorLog(colorYellow, "\nReceived SIGINT. Exiting gracefully...")
-				if !cfg.Once {
+				if !cfg.Once && skillMessage == "" {
 					colorLog(colorGreen, formatLoopComplete(completed.Load()))
 				}
 				os.Exit(0)
 			}
 		}
 	}()
+
+	if skillMessage != "" {
+		// Like --once: a signal goes to the agent, and the command waits
+		// for it.
+		if !stop.beginLaunch() {
+			// The signal handler ends the process.
+			select {}
+		}
+		success, err := launchClaude([]string{"--dangerously-skip-permissions", skillMessage}, stop.active)
+		if stop.endLaunch() {
+			colorLog(colorYellow, "Builder agent stopped")
+			os.Exit(1)
+		}
+		if err != nil {
+			colorLog(colorRed, fmt.Sprintf("Error: %s", err))
+			os.Exit(1)
+		}
+		if stop.wasInterrupted() {
+			// A skill run that Ctrl+C interrupted does not succeed, also
+			// when the agent exits 0.
+			colorLog(colorYellow, "Builder agent was interrupted")
+			os.Exit(1)
+		}
+		if success {
+			colorLog(colorGreen, "Builder agent completed skill work")
+		}
+		return
+	}
 
 	// Mode banner
 	if cfg.DryRun {
