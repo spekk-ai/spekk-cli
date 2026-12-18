@@ -150,8 +150,9 @@ func TestOnceBuilderReportsInterruptedBuild(t *testing.T) {
 	}{
 		{[]string{"builder", "--once"}, 0},
 		{[]string{"builder", "--once"}, 130},
+		// TestOnceBuilderSignalsDuringBuild covers a skill run agent that
+		// exits 130.
 		{[]string{"builder", "signal-check"}, 0},
-		{[]string{"builder", "signal-check"}, 130},
 	} {
 		trapStatus := c.trapStatus
 		t.Run(strings.Join(c.args, " ")+" agent exits "+strconv.Itoa(trapStatus), func(t *testing.T) {
