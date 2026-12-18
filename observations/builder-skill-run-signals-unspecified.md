@@ -2,7 +2,7 @@
 slug: builder-skill-run-signals-unspecified
 type: underspecified_spec
 severity: medium
-status: open
+status: resolved
 created: 2026-12-18T12:00:00Z
 announced: 2026-12-18T20:02:45Z
 affected:
