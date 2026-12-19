@@ -321,7 +321,9 @@ func RunBuilder(args []string, installDir string) {
 			InstallDir: installDir,
 		}
 		if sr.ResolveSkill("builder", skillName) != nil {
-			colorLog(colorCyan, fmt.Sprintf("Starting Builder Agent with skill: %s", skillName))
+			if !cfg.DryRun {
+				colorLog(colorCyan, fmt.Sprintf("Starting Builder Agent with skill: %s", skillName))
+			}
 			opts := LaunchOptions{
 				Agent:      "builder",
 				InstallDir: installDir,
@@ -338,6 +340,13 @@ func RunBuilder(args []string, installDir string) {
 			}
 			skillMessage = message + skillMsg
 		}
+	}
+
+	// A dry run of a skill run names the skill and starts no agent. It
+	// returns before the signal handler is set up (builder-skill-run-flags).
+	if cfg.DryRun && skillMessage != "" {
+		colorLog(colorCyan, fmt.Sprintf("Dry run - would run builder skill: %s", skillName))
+		return
 	}
 
 	// Interactive mode: suppress SIGINT, let claude handle it
