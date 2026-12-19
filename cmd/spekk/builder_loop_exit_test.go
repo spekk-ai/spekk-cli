@@ -214,6 +214,58 @@ func TestOnceBuilderUninterruptedBuildExitCodes(t *testing.T) {
 	}
 }
 
+// A skill run honors --dry-run: it names the skill, exits 0, and does not
+// start the agent. A dry run with no skill is unchanged. The other loop flags have no effect on a skill run: it
+// starts the agent once with the skill active (builder-skill-run-flags).
+func TestSkillRunFlags(t *testing.T) {
+	bin := buildBuilderLoopCLI(t)
+	for _, tc := range []struct {
+		name     string
+		args     []string
+		line     string
+		launches int
+	}{
+		{"dry run starts no agent", []string{"builder", "signal-check", "--dry-run"}, "Dry run - would run builder skill: signal-check", 0},
+		// A dry run with no skill previews the next assertion, as before.
+		{"dry run with no skill", []string{"builder", "--dry-run"}, "Dry run - showing what would be built", 0},
+		{"loop flags have no effect", []string{"builder", "signal-check", "--spec", "sample", "--assertion", "work", "--confirm", "--exit-when-done", "--interactive"}, "Builder agent completed skill work", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fakeDir := t.TempDir()
+			marker := filepath.Join(fakeDir, "launched")
+			// The fake agent adds one line to the marker file for each
+			// launch, and keeps its arguments.
+			fake := "#!/bin/sh\necho launch >> '" + marker + "'\nprintf '%s\\n' \"$@\" > '" + marker + ".args'\n"
+			if err := os.WriteFile(filepath.Join(fakeDir, "claude"), []byte(fake), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			out, err := runBuilderLoopCommandWithPath(bin, builderLoopFixture(t, true), tc.args, 5*time.Second, fakeDir)
+			if err != nil {
+				t.Fatalf("%s must exit 0: %v\n%s", strings.Join(tc.args, " "), err, out)
+			}
+			data, err := os.ReadFile(marker)
+			if err != nil && !os.IsNotExist(err) {
+				t.Fatal(err)
+			}
+			if launches := strings.Count(string(data), "launch\n"); launches != tc.launches {
+				t.Fatalf("%s must start the agent %d times, not %d:\n%s", strings.Join(tc.args, " "), tc.launches, launches, out)
+			}
+			if !strings.Contains(out, tc.line) {
+				t.Fatalf("%s must print %q:\n%s", strings.Join(tc.args, " "), tc.line, out)
+			}
+			if tc.launches > 0 {
+				args, err := os.ReadFile(marker + ".args")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !strings.HasPrefix(string(args), "--dangerously-skip-permissions\n") || !strings.Contains(string(args), "# Signal check") {
+					t.Fatalf("%s must start the agent with the skill active:\n%s", strings.Join(tc.args, " "), args)
+				}
+			}
+		})
+	}
+}
+
 // When the builder agent cannot start, spekk builder (with or without
 // --once) and spekk loop builder print the start error once and exit 1.
 // They do not start the agent again, and spekk loop builder does not run

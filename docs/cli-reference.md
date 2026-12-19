@@ -488,6 +488,7 @@ spekk builder --assertion login      # Build one assertion, whatever its status
 spekk builder --confirm              # Ask before each build
 spekk builder --interactive          # Work with the builder in one session
 spekk builder my-skill               # Launch with a builder skill active
+spekk builder my-skill --dry-run     # Print the skill name, launch nothing
 spekk builder review                 # Review what was built, in a fresh session
 ```
 
@@ -498,7 +499,7 @@ spekk builder review                 # Review what was built, in a fresh session
 | *(none)* | | Build assertions in a loop. Ctrl+C interrupts the current build. Press it again to stop after that build. Ctrl+C between builds stops the loop |
 | `--once` | | Build one assertion, then exit |
 | `--exit-when-done` | | Exit with status 0 when no assertion remains, and report the count |
-| `--dry-run` | `-d` | Print the next assertion and exit. Claude Code does not start |
+| `--dry-run` | `-d` | Print the next assertion and exit. On a skill run, print the name of the skill and exit. Claude Code does not start |
 | `--spec <id>` | `-s` | Only assertions of this spec |
 | `--assertion <id>` | | Build this assertion, whatever its status |
 | `--confirm` | `-c` | Ask `y/n/q` before each build: build, skip, or quit |
@@ -510,7 +511,7 @@ The builder needs the `claude` command on your `PATH`. Each build runs `claude -
 2. Launches Claude Code with the builder prompt. The agent reads the assertion, writes tests where they apply, implements the change, runs the tests, runs `spekk validate`, and commits.
 3. Waits one second and repeats, until `spekk next` reports nothing ready. It then waits five seconds and asks again.
 
-In `--once` mode the exit code is 0 when the build succeeded and 1 when it did not. A skill name as the first positional argument launches one Claude Code session with that skill active, and no loop. A skill run handles signals like `--once`: SIGINT or SIGTERM while the agent runs goes to the agent, and the command waits for the agent to exit, does not print `Builder agent completed skill work`, and exits with status 1. After a SIGTERM, or after a second Ctrl+C, a further SIGINT or SIGTERM exits at once with status 128 plus the signal number. A skill run that no signal interrupts exits with status 0.
+In `--once` mode the exit code is 0 when the build succeeded and 1 when it did not. A skill name as the first positional argument launches one Claude Code session with that skill active, and no loop. A skill run honors two flags: `--once` composes with it (the run is already one session), and `--dry-run` prints the name of the skill and exits with status 0 without starting Claude Code. A skill run ignores `--spec`, `--assertion`, `--confirm`, `--exit-when-done` and `--interactive`: it launches the agent once with the skill active, as it does without them. A skill run handles signals like `--once`: SIGINT or SIGTERM while the agent runs goes to the agent, and the command waits for the agent to exit, does not print `Builder agent completed skill work`, and exits with status 1. After a SIGTERM, or after a second Ctrl+C, a further SIGINT or SIGTERM exits at once with status 128 plus the signal number. A skill run that no signal interrupts exits with status 0.
 
 ??? info "Lean testing"
 
