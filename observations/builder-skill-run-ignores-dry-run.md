@@ -4,6 +4,7 @@ type: underspecified_spec
 severity: medium
 status: open
 created: 2026-12-19T12:00:00Z
+announced: 2026-12-19T20:02:46Z
 affected:
   - internal/agent/builder.go
   - specs/layered-skill-discovery/assertions/builder-supports-skills.md
