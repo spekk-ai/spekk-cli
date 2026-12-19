@@ -2,7 +2,7 @@
 slug: builder-skill-run-ignores-dry-run
 type: underspecified_spec
 severity: medium
-status: open
+status: resolved
 created: 2026-12-19T12:00:00Z
 announced: 2026-12-19T20:02:46Z
 affected:
