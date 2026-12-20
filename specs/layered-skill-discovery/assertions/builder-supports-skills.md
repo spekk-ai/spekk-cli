@@ -19,7 +19,7 @@ The builder CLI (`src/builder/cli.js`) now accepts a skill subcommand as the fir
 - First positional (non-flag) argument is extracted and checked as a potential skill name
 - If skill resolves, content is inlined within `<skill-content>` tags in the activation message
 - Claude is launched once with the skill-enriched activation message, then exits
-- If the positional arg does not resolve as a skill, normal builder behavior continues
+- If the positional arg does not resolve as a skill, the command exits with an error and starts no agent (`builder-unknown-skill-exits`)
 - `showHelp()` dynamically lists available builder skills from all layers
 - `spekk builder api-audit` discovers and inlines a global skill from `~/.config/spekk/skills/builder/`
 - Flag parsing is unaffected — `extractSkillArg()` correctly skips flags and their values
