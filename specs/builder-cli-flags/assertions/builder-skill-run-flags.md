@@ -12,9 +12,9 @@ A skill run (`spekk builder <skill>`) composes with `--once` (`builder-supports-
 
 ## Success Criteria
 
-- `spekk builder <skill> --dry-run` prints the name of the skill it would run and exits with status 0. It does not launch Claude Code.
-- `--spec`, `--assertion`, `--confirm`, `--exit-when-done` and `--interactive` have no effect on a skill run: it launches the agent once with the skill active, as it does without them.
+- `spekk builder <skill> --dry-run` prints the name of the skill it would run and exits with status 0. It does not launch Claude Code. When the activation message or the skill content cannot be read, the command prints the error and exits with status 1, also with `--dry-run`.
+- `--spec`, `--assertion`, `--confirm`, `--exit-when-done` and `--interactive` have no effect on a skill run: it launches the agent once with the skill active, as it does without them. A skill run does not check the values of `--spec` and `--assertion`, so a value that is not a valid ID does not stop it.
 - A skill run without `--dry-run` behaves as before, including its signal handling (`builder-skill-run-signals`).
 - `docs/cli-reference.md` states which flags a skill run honors.
 
-**Tests:** cmd/spekk/builder_loop_exit_test.go (TestSkillRunFlags/dry_run_starts_no_agent for `--dry-run`; TestSkillRunFlags/loop_flags_have_no_effect for the other flags; the skill run cases of TestOnceBuilderReportsInterruptedBuild, TestOnceBuilderSignalsDuringBuild, TestOnceBuilderUninterruptedBuildExitCodes and TestLoopBuilderSigtermDuringBuildWaitsForAgent for a skill run without `--dry-run`)
+**Tests:** cmd/spekk/builder_loop_exit_test.go (TestSkillRunFlags/dry_run_starts_no_agent for `--dry-run`; TestSkillRunFlags/loop_flags_have_no_effect for the other flags; TestSkillRunFlags/skill_run_ignores_invalid_spec for an invalid `--spec` value; the skill run cases of TestOnceBuilderReportsInterruptedBuild, TestOnceBuilderSignalsDuringBuild, TestOnceBuilderUninterruptedBuildExitCodes and TestLoopBuilderSigtermDuringBuildWaitsForAgent for a skill run without `--dry-run`)
