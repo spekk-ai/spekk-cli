@@ -236,6 +236,8 @@ func TestSkillRunFlags(t *testing.T) {
 		{"loop flags have no effect", []string{"builder", "signal-check", "--spec", "sample", "--assertion", "work", "--confirm", "--exit-when-done", "--interactive"}, "Builder agent completed skill work", 1, 0},
 		// A skill run ignores --spec, so it does not check its value.
 		{"skill run ignores invalid spec", []string{"builder", "signal-check", "--spec", "bad id", "--dry-run"}, "Dry run - would run builder skill: signal-check", 0, 0},
+		// A run that is not a skill run still checks the --spec value.
+		{"invalid spec without skill", []string{"builder", "--spec", "bad id", "--dry-run"}, `invalid --spec value "bad id"`, 0, 1},
 		{"unknown skill", []string{"builder", "reveiw"}, unknown, 0, 1},
 		{"unknown skill dry run", []string{"builder", "reveiw", "--dry-run"}, unknown, 0, 1},
 		{"unknown skill once", []string{"builder", "--once", "reveiw"}, unknown, 0, 1},
@@ -272,7 +274,7 @@ func TestSkillRunFlags(t *testing.T) {
 				t.Fatalf("%s must print %q:\n%s", strings.Join(tc.args, " "), tc.line, out)
 			}
 			// The error lists the builder skills that do resolve.
-			if tc.exit != 0 && !strings.Contains(out, "signal-check") {
+			if tc.line == unknown && !strings.Contains(out, "signal-check") {
 				t.Fatalf("%s must list the available builder skills:\n%s", strings.Join(tc.args, " "), out)
 			}
 			if tc.launches > 0 {
