@@ -10,15 +10,16 @@ status: done
 
 ## Description
 
-The `SkillResolver` class discovers skills using a layered resolution order: local (`.spekk/skills/{agent}/`) > global (`~/.config/spekk/skills/{agent}/`) > package (`specs/coach-skills-system/` or `specs/builder-skills/`). First match wins.
+The `SkillResolver` class discovers skills using a layered resolution order: local (`.spekk/skills/{agent}/`) > global (`~/.config/spekk/skills/{agent}/`) > package (`specs/coach-skills-system/`, `specs/builder-skills/` or `specs/observer-skills/` under the install directory) > embedded (the same paths inside the binary). First match wins.
 
 ## Success Criteria
 
-- `SkillResolver` is a class in `src/cli/skill-resolver.js`
-- Constructor accepts `{ homeDir, cwd }` for testability, defaulting to `os.homedir()` and `process.cwd()`
-- `resolveSkill(agentName, subcommand)` returns `{ name, content, source }` or `null`
-- Resolution checks local dir first, then global, then package
+- `SkillResolver` is a struct in `internal/cli/skill.go`
+- Its `Cwd`, `InstallDir`, `GlobalConfigDir` and `EmbeddedFS` fields can be set for tests; an empty `GlobalConfigDir` uses `config.GlobalConfigDir()`, and a nil `EmbeddedFS` uses `DefaultEmbeddedSkillFS`
+- `ResolveSkill(agent, subcommand)` returns a `*Skill` with `Name`, `Content` and `Source`, or `nil`
+- Resolution checks the local dir first, then global, then package, then the embedded skills
 - A local skill with the same filename as a global skill takes precedence
 - A local or global skill with the same filename as a package skill takes precedence
-- Returns `null` when no skill matches in any layer
-- Package skill directories are: `specs/coach-skills-system/` for coach, `specs/builder-skills/` for builder
+- A skill file on disk in any layer takes precedence over an embedded skill with the same name; an embedded skill has `Source` `(embedded)`
+- Returns `nil` when no skill matches in any layer
+- Package skill directories are: `specs/coach-skills-system/` for coach, `specs/builder-skills/` for builder, `specs/observer-skills/` for observer
