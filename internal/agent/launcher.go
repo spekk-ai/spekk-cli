@@ -154,6 +154,25 @@ var agentHelpExtras = map[string]struct {
 	},
 }
 
+// SkillNames returns the names of the skills that the resolver finds for an
+// agent in all layers. A skill with a legacy alias shows the alias, which
+// is the name a user types.
+func SkillNames(sr *cli.SkillResolver, agent string) []string {
+	reverseAliases := make(map[string]string)
+	for alias, stem := range sr.ListAliases(agent) {
+		reverseAliases[stem] = alias
+	}
+	var names []string
+	for _, s := range sr.ListSkills(agent) {
+		name := s.Name
+		if alias, ok := reverseAliases[s.Name]; ok {
+			name = alias
+		}
+		names = append(names, name)
+	}
+	return names
+}
+
 // ShowHelp displays agent help with available skills.
 func ShowHelp(installDir, agent string) {
 	fmt.Print(buildHelpText(installDir, agent))
@@ -168,25 +187,9 @@ func buildHelpText(installDir, agent string) string {
 		InstallDir: installDir,
 	}
 
-	skills := sr.ListSkills(agent)
-	aliases := sr.ListAliases(agent)
-
-	reverseAliases := make(map[string]string)
-	for alias, stem := range aliases {
-		reverseAliases[stem] = alias
-	}
-
 	var skillLines string
-	if len(skills) > 0 {
-		lines := make([]string, len(skills))
-		for i, s := range skills {
-			name := s.Name
-			if alias, ok := reverseAliases[s.Name]; ok {
-				name = alias
-			}
-			lines[i] = "  " + name
-		}
-		skillLines = strings.Join(lines, "\n")
+	if names := SkillNames(sr, agent); len(names) > 0 {
+		skillLines = "  " + strings.Join(names, "\n  ")
 	} else {
 		skillLines = "  (none found)"
 	}

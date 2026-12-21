@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -219,16 +220,28 @@ func TestOnceBuilderUninterruptedBuildExitCodes(t *testing.T) {
 // starts the agent once with the skill active (builder-skill-run-flags).
 func TestSkillRunFlags(t *testing.T) {
 	bin := buildBuilderLoopCLI(t)
+	// A mistyped skill name must not fall back to the build loop
+	// (builder-unknown-skill-exits).
+	const unknown = `no builder skill has the name "reveiw"`
 	for _, tc := range []struct {
 		name     string
 		args     []string
 		line     string
 		launches int
+		exit     int
 	}{
-		{"dry run starts no agent", []string{"builder", "signal-check", "--dry-run"}, "Dry run - would run builder skill: signal-check", 0},
+		{"dry run starts no agent", []string{"builder", "signal-check", "--dry-run"}, "Dry run - would run builder skill: signal-check", 0, 0},
 		// A dry run with no skill previews the next assertion, as before.
-		{"dry run with no skill", []string{"builder", "--dry-run"}, "Dry run - showing what would be built", 0},
-		{"loop flags have no effect", []string{"builder", "signal-check", "--spec", "sample", "--assertion", "work", "--confirm", "--exit-when-done", "--interactive"}, "Builder agent completed skill work", 1},
+		{"dry run with no skill", []string{"builder", "--dry-run"}, "Dry run - showing what would be built", 0, 0},
+		{"loop flags have no effect", []string{"builder", "signal-check", "--spec", "sample", "--assertion", "work", "--confirm", "--exit-when-done", "--interactive"}, "Builder agent completed skill work", 1, 0},
+		// A skill run ignores --spec, so it does not check its value.
+		{"skill run ignores invalid spec", []string{"builder", "signal-check", "--spec", "bad id", "--dry-run"}, "Dry run - would run builder skill: signal-check", 0, 0},
+		// A run that is not a skill run still checks the --spec value.
+		{"invalid spec without skill", []string{"builder", "--spec", "bad id", "--dry-run"}, `invalid --spec value "bad id"`, 0, 1},
+		{"unknown skill", []string{"builder", "reveiw"}, unknown, 0, 1},
+		{"unknown skill dry run", []string{"builder", "reveiw", "--dry-run"}, unknown, 0, 1},
+		{"unknown skill once", []string{"builder", "--once", "reveiw"}, unknown, 0, 1},
+		{"unknown skill interactive", []string{"builder", "reveiw", "--interactive"}, unknown, 0, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fakeDir := t.TempDir()
@@ -240,8 +253,15 @@ func TestSkillRunFlags(t *testing.T) {
 				t.Fatal(err)
 			}
 			out, err := runBuilderLoopCommandWithPath(bin, builderLoopFixture(t, true), tc.args, 5*time.Second, fakeDir)
-			if err != nil {
-				t.Fatalf("%s must exit 0: %v\n%s", strings.Join(tc.args, " "), err, out)
+			exit := 0
+			var exitErr *exec.ExitError
+			if errors.As(err, &exitErr) {
+				exit = exitErr.ExitCode()
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			if exit != tc.exit {
+				t.Fatalf("%s must exit %d, not %d: %v\n%s", strings.Join(tc.args, " "), tc.exit, exit, err, out)
 			}
 			data, err := os.ReadFile(marker)
 			if err != nil && !os.IsNotExist(err) {
@@ -252,6 +272,10 @@ func TestSkillRunFlags(t *testing.T) {
 			}
 			if !strings.Contains(out, tc.line) {
 				t.Fatalf("%s must print %q:\n%s", strings.Join(tc.args, " "), tc.line, out)
+			}
+			// The error lists the builder skills that do resolve.
+			if tc.line == unknown && !strings.Contains(out, "signal-check") {
+				t.Fatalf("%s must list the available builder skills:\n%s", strings.Join(tc.args, " "), out)
 			}
 			if tc.launches > 0 {
 				args, err := os.ReadFile(marker + ".args")
