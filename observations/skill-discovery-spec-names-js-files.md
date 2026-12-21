@@ -4,6 +4,7 @@ type: outdated_specs
 severity: medium
 status: open
 created: 2026-12-21T12:00:00Z
+announced: 2026-12-21T20:03:46Z
 affected:
   - specs/layered-skill-discovery/layered-skill-discovery.md
   - specs/layered-skill-discovery/assertions/builder-supports-skills.md
