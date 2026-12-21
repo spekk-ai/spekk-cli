@@ -3,7 +3,7 @@ id: builder-unknown-skill-exits
 parent: builder-cli-flags
 created: 2026-12-20T12:00:00Z
 priority: 1
-status: not_started
+status: done
 ---
 
 # `spekk builder <name>` with a name that is not a builder skill exits with status 1
@@ -17,3 +17,5 @@ A skill name as the first positional argument launches one session with that ski
 - `spekk builder` with no positional argument behaves as before.
 - A name that resolves as a builder skill behaves as before (`builder-skill-run-flags`, `builder-skill-run-signals`).
 - `docs/cli-reference.md` states that an unknown skill name is an error.
+
+**Tests:** cmd/spekk/builder_loop_exit_test.go (TestSkillRunFlags/unknown_skill, unknown_skill_dry_run, unknown_skill_once and unknown_skill_interactive for the error, the exit status, and no agent; TestSkillRunFlags/dry_run_with_no_skill for no positional argument; TestSkillRunFlags/dry_run_starts_no_agent and loop_flags_have_no_effect for a name that resolves)

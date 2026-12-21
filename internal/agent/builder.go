@@ -295,14 +295,25 @@ func RunBuilder(args []string, installDir string) {
 	cfg := ParseBuilderFlags(args)
 	cfg.InstallDir = installDir
 
-	// Validate spec/assertion flags before any interpolation
-	if err := ValidateSpecOrAssertionID("--spec", cfg.Spec); err != nil {
-		colorLog(colorRed, fmt.Sprintf("Error: %s", err))
-		os.Exit(1)
+	sr := &cli.SkillResolver{
+		Cwd:        cwd(),
+		InstallDir: installDir,
 	}
-	if err := ValidateSpecOrAssertionID("--assertion", cfg.Assertion); err != nil {
-		colorLog(colorRed, fmt.Sprintf("Error: %s", err))
-		os.Exit(1)
+	skillName := ExtractSkillArg(args)
+	isSkillRun := sr.ResolveSkill("builder", skillName) != nil
+
+	// Validate spec/assertion flags before any interpolation. A skill run
+	// ignores these flags, so it does not check them
+	// (builder-skill-run-flags).
+	if !isSkillRun {
+		if err := ValidateSpecOrAssertionID("--spec", cfg.Spec); err != nil {
+			colorLog(colorRed, fmt.Sprintf("Error: %s", err))
+			os.Exit(1)
+		}
+		if err := ValidateSpecOrAssertionID("--assertion", cfg.Assertion); err != nil {
+			colorLog(colorRed, fmt.Sprintf("Error: %s", err))
+			os.Exit(1)
+		}
 	}
 
 	// Handle help
@@ -311,35 +322,40 @@ func RunBuilder(args []string, installDir string) {
 		return
 	}
 
+	// A name that is not a builder skill is an error. It must not fall
+	// back to the build loop (builder-unknown-skill-exits).
+	if skillName != "" && !isSkillRun {
+		colorLog(colorRed, fmt.Sprintf("Error: no builder skill has the name %q.", skillName))
+		names := SkillNames(sr, "builder")
+		if len(names) > 0 {
+			colorLog(colorRed, "Available builder skills: "+strings.Join(names, ", "))
+		}
+		colorLog(colorRed, "Run `spekk builder --help` for usage.")
+		os.Exit(1)
+	}
+
 	// Skill subcommand. A skill run launches the agent once, after the
 	// signal handler below is set up (builder-skill-run-signals).
-	skillName := ExtractSkillArg(args)
 	skillMessage := ""
-	if skillName != "" {
-		sr := &cli.SkillResolver{
-			Cwd:        cwd(),
+	if isSkillRun {
+		if !cfg.DryRun {
+			colorLog(colorCyan, fmt.Sprintf("Starting Builder Agent with skill: %s", skillName))
+		}
+		opts := LaunchOptions{
+			Agent:      "builder",
 			InstallDir: installDir,
 		}
-		if sr.ResolveSkill("builder", skillName) != nil {
-			if !cfg.DryRun {
-				colorLog(colorCyan, fmt.Sprintf("Starting Builder Agent with skill: %s", skillName))
-			}
-			opts := LaunchOptions{
-				Agent:      "builder",
-				InstallDir: installDir,
-			}
-			message, err := BuildActivationMessage(opts)
-			if err != nil {
-				colorLog(colorRed, fmt.Sprintf("Error: %s", err))
-				os.Exit(1)
-			}
-			skillMsg, err := BuildSkillMessage(installDir, "builder", skillName, args)
-			if err != nil {
-				colorLog(colorRed, fmt.Sprintf("Error: %s", err))
-				os.Exit(1)
-			}
-			skillMessage = message + skillMsg
+		message, err := BuildActivationMessage(opts)
+		if err != nil {
+			colorLog(colorRed, fmt.Sprintf("Error: %s", err))
+			os.Exit(1)
 		}
+		skillMsg, err := BuildSkillMessage(installDir, "builder", skillName, args)
+		if err != nil {
+			colorLog(colorRed, fmt.Sprintf("Error: %s", err))
+			os.Exit(1)
+		}
+		skillMessage = message + skillMsg
 	}
 
 	// A dry run of a skill run names the skill and starts no agent. It
