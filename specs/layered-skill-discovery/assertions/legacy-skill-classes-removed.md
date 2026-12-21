@@ -10,14 +10,10 @@ status: done
 
 ## Description
 
-The unused `Skill` base class and its re-export no longer exist. Skills are inlined by the CLI at launch — the agent prompt does not include a `Skills directory:` path.
+Skills are plain markdown files with no code of their own. Skills are inlined by the CLI at launch — the agent prompt does not include a `Skills directory:` path.
 
 ## Success Criteria
 
-- `src/coach/skill-interface.js` does not exist
-- `src/coach/skills/index.js` does not exist
-- `src/coach/skills/` directory does not exist
-- `src/coach/__tests__/skill-interface.test.js` does not exist
-- `PromptResolver.createActivationMessage()` does not include a `Skills directory:` line in its output
-- `specs/builder-skills/` directory exists as an empty placeholder (with `.gitkeep`)
-- `package.json` `files` array includes `specs/builder-skills/`
+- No skill is implemented as code: every built-in skill is a markdown file under `specs/coach-skills-system/`, `specs/builder-skills/` or `specs/observer-skills/`
+- The activation message (`BuildActivationMessage`) does not include a `Skills directory:` line
+- The `//go:embed` list in `embedded.go` includes the built-in skill files, so they ship in the binary
