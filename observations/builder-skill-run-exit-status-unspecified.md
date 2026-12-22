@@ -4,6 +4,7 @@ type: underspecified_spec
 severity: medium
 status: open
 created: 2026-12-22T12:00:00Z
+announced: 2026-12-22T20:02:45Z
 affected:
   - specs/builder-cli-flags/builder-cli-flags.md
   - specs/builder-cli-flags/assertions/builder-skill-run-signals.md
