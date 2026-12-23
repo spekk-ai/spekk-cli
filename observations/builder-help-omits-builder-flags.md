@@ -4,6 +4,7 @@ type: underspecified_spec
 severity: medium
 status: open
 created: 2026-12-23T12:00:00Z
+announced: 2026-12-23T20:02:46Z
 affected:
   - internal/agent/launcher.go
   - internal/agent/builder.go
