@@ -36,7 +36,7 @@ First match wins. `SkillResolver` already implements this layering — observer 
 
 ### Invocation
 
-`spekk observer [skill] [flags]` — if the first positional arg resolves to an observer skill, the skill content is inlined into the activation message via `BuildSkillMessage`. Otherwise the observer runs a scan, which files one observation and ends. How often a scan happens is set by the schedule that invokes it, never by the run.
+`spekk observer [skill] [flags]` — if the first positional arg resolves to an observer skill, the skill content is inlined into the activation message via `BuildSkillMessage`. With no positional argument the observer runs a scan, which files one observation and ends. A first positional argument that does not resolve as an observer skill (and is not an observer subcommand) is an error: the command starts no agent and exits with status 1 (`observer-unknown-skill-exits`). It does not fall back to a scan. How often a scan happens is set by the schedule that invokes it, never by the run.
 
 ### Help
 
