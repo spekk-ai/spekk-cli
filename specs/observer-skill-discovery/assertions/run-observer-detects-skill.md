@@ -12,14 +12,15 @@ branch: feature/extend-observer
 
 ## Description
 
-When a user runs `spekk observer <skill-name> [args...]` and `<skill-name>` resolves to an observer skill, the observer launches with the skill content inlined into the activation message. When no skill is provided (or the first arg isn't a recognizable skill), the observer runs in its default monitoring mode.
+When a user runs `spekk observer <skill-name> [args...]` and `<skill-name>` resolves to an observer skill, the observer launches with the skill content inlined into the activation message. When no skill is provided, the observer runs in its default monitoring mode. A first positional argument that is not a skill is an error (`observer-unknown-skill-exits`).
 
 ## Success Criteria
 
 - `RunObserver` in `internal/agent/observer.go` checks the first positional arg against `SkillResolver.ResolveSkill("observer", arg)` before parsing flags as monitoring options
 - If a skill resolves, `BuildSkillMessage(installDir, "observer", skillName, args)` is called and the result is appended to the activation message
 - The activation message contains the skill content wrapped in `<skill-content>` tags (delegated through the existing `BuildSkillMessage` helper)
-- If no skill is provided or the first arg starts with `-` (flag) or doesn't match any skill, observer falls back to its existing flag-parsing behavior (`--quiet`, `--headless`, `--claude-path`)
+- If no skill is provided or the first arg starts with `-` (flag), observer falls back to its existing flag-parsing behavior (`--quiet`, `--headless`, `--claude-path`)
+- If the first positional arg does not resolve as a skill, the command exits with an error and starts no agent (`observer-unknown-skill-exits`)
 - Skill invocation does not break existing observer flag behavior — `spekk observer --quiet` still works
 - Tests exist in `internal/agent/` verifying both the skill-found and skill-not-found paths for observer
 
