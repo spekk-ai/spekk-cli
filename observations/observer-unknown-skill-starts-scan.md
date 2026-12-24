@@ -4,6 +4,7 @@ type: missing_capability
 severity: medium
 status: open
 created: 2026-12-24T12:00:00Z
+announced: 2026-12-24T20:02:44Z
 affected:
   - internal/agent/observer.go
   - specs/observer-skill-discovery/assertions/run-observer-detects-skill.md
