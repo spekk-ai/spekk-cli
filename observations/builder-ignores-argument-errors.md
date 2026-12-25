@@ -4,6 +4,7 @@ type: underspecified_spec
 severity: medium
 status: open
 created: 2026-12-25T12:00:00Z
+announced: 2026-12-25T20:04:43Z
 affected:
   - internal/agent/builder.go
   - internal/cli/flags.go
