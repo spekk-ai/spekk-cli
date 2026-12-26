@@ -4,6 +4,7 @@ type: missing_capability
 severity: medium
 status: open
 created: 2026-12-26T12:00:00Z
+announced: 2026-12-26T20:02:44Z
 affected:
   - cmd/spekk/main.go
   - specs/layered-skill-discovery/assertions/coach-uses-skill-resolver.md
