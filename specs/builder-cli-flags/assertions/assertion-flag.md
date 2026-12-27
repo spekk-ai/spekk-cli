@@ -3,7 +3,7 @@ id: assertion-flag
 parent: builder-cli-flags
 created: 2026-02-21T12:00:00Z
 priority: 1
-status: done
+status: failed
 ---
 
 # --assertion Flag Targets Specific Assertion
