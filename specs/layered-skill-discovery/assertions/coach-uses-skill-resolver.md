@@ -19,5 +19,6 @@ The coach CLI (`launchCoachAgent` in `cmd/spekk/main.go`) delegates all skill re
 - `launchCoachAgent` uses `SkillResolver.ResolveSkill("coach", subcommand)` to detect skills
 - `ShowHelp` lists available skills through `SkillResolver.ListSkills("coach")`
 - Skill content is inlined within `<skill-content>` tags in the activation message
+- If the first argument does not resolve as a coach skill, the command exits with an error and starts no agent (`coach-unknown-skill-exits`)
 - Meeting-specific transcript handling works for `spekk coach meeting`
 - Adding a new coach skill requires only creating a markdown file — no code changes needed
