@@ -4,6 +4,7 @@ type: underspecified_spec
 severity: medium
 status: open
 created: 2026-12-28T12:00:00Z
+announced: 2026-12-28T20:02:48Z
 affected:
   - internal/agent/observer.go
   - specs/observer-agent/assertions/mcp-config-flag.md
