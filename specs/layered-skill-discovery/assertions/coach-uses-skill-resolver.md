@@ -11,14 +11,13 @@ depends-on: skill-resolver-layered-resolution
 
 ## Description
 
-The coach CLI (`src/coach/cli.js`) delegates all skill resolution to `SkillResolver` instead of using a hardcoded `SKILL_MAP`. The `buildSkillActivationMessage()` function accepts an optional `SkillResolver` instance for testability. `showHelp()` dynamically lists available coach skills.
+The coach CLI (`launchCoachAgent` in `cmd/spekk/main.go`) delegates all skill resolution to `SkillResolver`; no agent has a hardcoded skill map. `BuildSkillMessage` (`internal/agent/launcher.go`) builds the skill part of the activation message. `ShowHelp` dynamically lists available coach skills.
 
 ## Success Criteria
 
-- `src/coach/cli.js` imports and uses `SkillResolver` from `src/cli/skill-resolver.js`
-- `buildSkillActivationMessage()` delegates to `resolver.resolveSkill('coach', subcommand)`
-- `launchCoachAgent()` uses `skillResolver.resolveSkill('coach', subcommand)` to detect skills
-- `showHelp()` calls `skillResolver.listSkills('coach')` and dynamically lists available skills
+- `BuildSkillMessage` resolves the skill with `SkillResolver.ResolveSkill(agent, subcommand)`
+- `launchCoachAgent` uses `SkillResolver.ResolveSkill("coach", subcommand)` to detect skills
+- `ShowHelp` lists available skills through `SkillResolver.ListSkills("coach")`
 - Skill content is inlined within `<skill-content>` tags in the activation message
-- Coach-specific behavior (transcript handling for `meeting`) remains in coach CLI
-- Adding a new coach skill requires only creating a markdown file — no JS changes needed
+- Meeting-specific transcript handling works for `spekk coach meeting`
+- Adding a new coach skill requires only creating a markdown file — no code changes needed
