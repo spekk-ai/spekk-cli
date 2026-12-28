@@ -2,7 +2,7 @@
 slug: builder-ignores-argument-errors
 type: underspecified_spec
 severity: medium
-status: open
+status: resolved
 created: 2026-12-25T12:00:00Z
 announced: 2026-12-25T20:04:43Z
 affected:

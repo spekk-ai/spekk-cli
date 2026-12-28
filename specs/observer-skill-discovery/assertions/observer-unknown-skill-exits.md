@@ -3,7 +3,7 @@ id: observer-unknown-skill-exits
 parent: observer-skill-discovery
 created: 2026-12-24T12:00:00Z
 priority: 1
-status: not_started
+status: done
 ---
 
 # `spekk observer <name>` with a name that is not an observer skill exits with status 1
@@ -16,5 +16,7 @@ A skill name as the first positional argument launches one session with that ski
 - The command starts no agent and exits with status 1. This also holds with `--headless` and `--quiet`.
 - `spekk observer` with no positional argument runs a scan as before.
 - A name that resolves as an observer skill behaves as before.
-- The observer subcommands behave as before.
+- The observer subcommands behave as before. A subcommand is the first argument: after a flag, as in `spekk observer --quiet digest`, the word is read as a skill name, so it is an error and not a scan.
 - `docs/cli-reference.md` states that an unknown observer skill name is an error.
+
+**Tests:** cmd/spekk/agent_wrong_argument_test.go (TestWrongArgumentStartsNoAgent/observer_unknown_skill and observer_unknown_skill_headless for the error, the exit status, and no agent; observer_with_no_name, observer_skill and observer_subcommand for the calls that behave as before)

@@ -10,7 +10,7 @@ status: done
 
 ## Description
 
-The `SkillResolver` class discovers skills using a layered resolution order: local (`.spekk/skills/{agent}/`) > global (`~/.config/spekk/skills/{agent}/`) > package (`specs/coach-skills-system/`, `specs/builder-skills/` or `specs/observer-skills/` under the install directory) > embedded (the same paths inside the binary). First match wins.
+The `SkillResolver` struct discovers skills using a layered resolution order: local (`.spekk/skills/{agent}/`) > global (`~/.config/spekk/skills/{agent}/`) > package (`specs/coach-skills-system/`, `specs/builder-skills/` or `specs/observer-skills/` under the install directory) > embedded (the same paths inside the binary). First match wins.
 
 ## Success Criteria
 

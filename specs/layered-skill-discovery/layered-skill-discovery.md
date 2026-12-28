@@ -8,7 +8,7 @@ priority: 1
 
 ## Overview
 
-Skills for coach and builder agents are discovered from layered directories — exactly like agent prompts work today via `PromptResolver`. Users can add their own skills at the local (project) or global (home) level, and package-shipped skills serve as the fallback.
+Skills for the coach, builder and observer agents are discovered from layered directories - exactly like agent prompts work today via `PromptResolver`. Users can add their own skills at the local (project) or global (home) level, and package-shipped skills serve as the fallback.
 
 Skills are not hardcoded per agent: a `SkillResolver` finds them by name in layered directories, and the coach, builder and observer commands all use it.
 
@@ -51,10 +51,10 @@ When a skill resolves, its full markdown content is inlined into the activation 
 ## All Agents Support Skills
 
 - **Coach:** `spekk coach <skill>`
-- **Builder:** `spekk builder <skill> [flags]` (first positional arg is checked as skill)
+- **Builder:** `spekk builder <skill> [flags]` (first positional arg is the skill name; a name that does not resolve is an error)
 - **Observer:** `spekk observer <skill> [flags]` (added via `observer-skill-discovery` spec; package directory is `specs/observer-skills/`)
 
-Adding a future agent type requires only registering it in `validAgents` (prompts), `packageSkillDirNames` (skills), and `legacyAliases` — no other code paths special-case agent names.
+A future agent type is registered in `validAgents` (prompts), `packageSkillDirNames` (skills) and, when it has short names, `legacyAliases`. Its built-in skill files go in the `//go:embed` list of `embedded.go`, its command goes in `cmd/spekk/main.go`, and `agentHelpExtras` can add options and examples to its help.
 
 ## Dynamic Help
 

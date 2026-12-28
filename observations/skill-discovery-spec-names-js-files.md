@@ -2,7 +2,7 @@
 slug: skill-discovery-spec-names-js-files
 type: outdated_specs
 severity: medium
-status: open
+status: resolved
 created: 2026-12-21T12:00:00Z
 announced: 2026-12-21T20:03:46Z
 affected:

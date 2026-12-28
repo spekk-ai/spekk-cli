@@ -14,6 +14,6 @@ Skills are plain markdown files with no code of their own. Skills are inlined by
 
 ## Success Criteria
 
-- No skill is implemented as code: every built-in skill is a markdown file under `specs/coach-skills-system/`, `specs/builder-skills/` or `specs/observer-skills/`
+- No skill is implemented as code: every built-in skill that `SkillResolver` finds is a markdown file under `specs/coach-skills-system/`, `specs/builder-skills/` or `specs/observer-skills/`. The `spekk-dev-loop` skill of `spekk install` is a markdown file too, under `specs/install-spekk-dev-loop-skill/`
 - The activation message (`BuildActivationMessage`) does not include a `Skills directory:` line
 - The `//go:embed` list in `embedded.go` includes the built-in skill files, so they ship in the binary

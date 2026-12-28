@@ -22,6 +22,6 @@ When a user runs `spekk observer <skill-name> [args...]` and `<skill-name>` reso
 - If no skill is provided or the first arg starts with `-` (flag), observer falls back to its existing flag-parsing behavior (`--quiet`, `--headless`, `--claude-path`)
 - If the first positional arg does not resolve as a skill, the command exits with an error and starts no agent (`observer-unknown-skill-exits`)
 - Skill invocation does not break existing observer flag behavior — `spekk observer --quiet` still works
-- Tests exist in `internal/agent/` verifying both the skill-found and skill-not-found paths for observer
+- Tests verify both the skill-found and skill-not-found paths for observer
 
-**Tests:** internal/agent/observer_test.go
+**Tests:** internal/agent/observer_test.go, cmd/spekk/agent_wrong_argument_test.go
