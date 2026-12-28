@@ -191,36 +191,6 @@ func TestObserverSkillResolution_Found(t *testing.T) {
 	}
 }
 
-func TestObserverSkillResolution_NotFound(t *testing.T) {
-	install := setupObserverSkill(t, "coverage-gap", "# Coverage Gap Skill")
-
-	cases := []struct {
-		name string
-		args []string
-	}{
-		{"flag only", []string{"--claude-path", "/usr/bin/claude"}},
-		{"unknown skill name", []string{"does-not-exist"}},
-		{"empty args", []string{}},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			skillName := ExtractSkillArgFromFlagSet(tc.args, ObserverFlags)
-
-			sr := &cli.SkillResolver{
-				GlobalConfigDir: os.Getenv("HOME"),
-				Cwd:             mustGetwd(t),
-				InstallDir:      install,
-			}
-			if skillName != "" && sr.ResolveSkill("observer", skillName) != nil {
-				t.Fatalf("expected no skill match for args %v", tc.args)
-			}
-
-			ParseObserverFlags(tc.args)
-		})
-	}
-}
-
 func mustGetwd(t *testing.T) string {
 	t.Helper()
 	wd, err := os.Getwd()

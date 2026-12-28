@@ -179,8 +179,8 @@ func TestOnceBuilderReportsInterruptedBuild(t *testing.T) {
 // A --once build that no signal interrupts keeps its exit status: 0 and
 // the success line when the agent exits 0, 1 and the failure line when the
 // agent exits 1. Neither build reports an interruption. A skill run that no
-// signal interrupts keeps its old result too: exit 0 in both cases, and the
-// success line only when the agent exits 0.
+// signal interrupts has the same exit status, with or without --once
+// (builder-skill-run-exit-status).
 func TestOnceBuilderUninterruptedBuildExitCodes(t *testing.T) {
 	bin := buildBuilderLoopCLI(t)
 	once := []string{"builder", "--once"}
@@ -193,7 +193,8 @@ func TestOnceBuilderUninterruptedBuildExitCodes(t *testing.T) {
 		{"agent completes work", "#!/bin/sh\nset -e\nf=specs/sample/assertions/work.md\nsed 's/status: not_started/status: done/' \"$f\" > \"$f.tmp\"\nmv \"$f.tmp\" \"$f\"\n", "Builder agent completed work", once, 0},
 		{"agent fails", "#!/bin/sh\nexit 1\n", "Build did not succeed.", once, 1},
 		{"skill run agent completes work", "#!/bin/sh\nexit 0\n", "Builder agent completed skill work", skill, 0},
-		{"skill run agent fails", "#!/bin/sh\nexit 1\n", "Claude Code exited with code 1", skill, 0},
+		{"skill run agent fails", "#!/bin/sh\nexit 1\n", "Skill run did not succeed.", skill, 1},
+		{"skill run once agent fails", "#!/bin/sh\nexit 1\n", "Skill run did not succeed.", append(skill, "--once"), 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fakeDir := t.TempDir()

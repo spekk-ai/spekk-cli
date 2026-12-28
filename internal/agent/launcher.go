@@ -136,9 +136,17 @@ var agentHelpExtras = map[string]struct {
 	Examples string
 }{
 	"builder": {
-		Options: `  --exit-when-done      Exit after the last assertion in continuous mode
+		Options: `  --once                 Build one assertion, then exit
+  --exit-when-done       Exit after the last assertion in continuous mode
+  --dry-run, -d          Print what would run and exit; start no agent
+  --spec, -s <id>        Build only the assertions of this spec
+  --assertion <id>       Build this assertion, whatever its status
+  --confirm, -c          Ask before each build
+  --interactive, -i      Work with the builder in one interactive session
+  A skill run honors only --once and --dry-run.
 `,
 		Examples: `  spekk builder                           # Implement the ready assertions, one at a time
+  spekk builder --dry-run                 # Print the next assertion, build nothing
   spekk builder --exit-when-done          # Exit after the last assertion
   spekk builder review                    # Review what was built, in a fresh session
 `,
@@ -171,6 +179,17 @@ func SkillNames(sr *cli.SkillResolver, agent string) []string {
 		names = append(names, name)
 	}
 	return names
+}
+
+// UnknownSkillError says that no skill of the agent has the name, and lists
+// the skills that the resolver finds. The agent commands print it and exit 1,
+// so that a mistyped name does not start a default run.
+func UnknownSkillError(sr *cli.SkillResolver, agent, name string) error {
+	available := ""
+	if names := SkillNames(sr, agent); len(names) > 0 {
+		available = fmt.Sprintf("\nAvailable %s skills: %s", agent, strings.Join(names, ", "))
+	}
+	return fmt.Errorf("no %s skill has the name %q.%s\nRun `spekk %s --help` for usage.", agent, name, available, agent)
 }
 
 // ShowHelp displays agent help with available skills.
