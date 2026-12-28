@@ -22,6 +22,8 @@ Ctrl+C does not have the same effect in each loop:
 
 A first positional argument that does not resolve as a builder skill is an error: the command starts no agent and exits with status 1 (`builder-unknown-skill-exits`). It does not fall back to the build loop.
 
+A skill run exits with status 0 when its agent exits with status 0, and with status 1 when its agent fails, as `--once` does (`builder-skill-run-exit-status`).
+
 When the builder agent cannot start, `spekk builder` (with or without `--once`) and `spekk loop builder` print the start error and exit with status 1. This covers every start failure, not only a `claude` that is not on PATH. The command does not try the same assertion again, and `spekk loop builder` does not run its commit step.
 
 ## Flags
