@@ -956,6 +956,11 @@ func launchCoachAgent(args []string) {
 				os.Exit(1)
 			}
 			opts.ExtraMessage = skillMsg
+		} else if !strings.HasPrefix(args[0], "-") {
+			// A mistyped name must not fall back to the default session
+			// (coach-unknown-skill-exits).
+			fmt.Fprintf(os.Stderr, "Error: %s\n", agent.UnknownSkillError(sr, "coach", args[0]))
+			os.Exit(1)
 		}
 	}
 

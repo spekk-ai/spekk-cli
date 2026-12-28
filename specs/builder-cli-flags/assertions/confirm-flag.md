@@ -18,5 +18,5 @@ The `--confirm` flag adds interactive confirmation before each build, allowing s
 - `y` or `Enter` proceeds with build
 - `n` skips to next assertion
 - `q` exits the builder
-- Works with `--all` for supervised continuous mode
+- Works with the default loop for supervised continuous mode
 - Works with `--spec` to confirm only within that spec

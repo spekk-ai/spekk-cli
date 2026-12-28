@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -194,6 +195,18 @@ func TestHasHelp(t *testing.T) {
 		got := hasHelp(tt.args)
 		if got != tt.expect {
 			t.Errorf("hasHelp(%v) = %v, want %v", tt.args, got, tt.expect)
+		}
+	}
+}
+
+// Every flag that the builder accepts is in the OPTIONS of its help, with
+// all its names.
+func TestBuilderHelpListsEveryFlag(t *testing.T) {
+	_, options, _ := strings.Cut(buildHelpText(t.TempDir(), "builder"), "OPTIONS:\n")
+	options, _, _ = strings.Cut(options, "EXAMPLES:")
+	for key, def := range BuilderFlags {
+		if !strings.Contains(options, "\n  "+strings.Join(def.Names, ", ")+" ") && !strings.HasPrefix(options, "  "+strings.Join(def.Names, ", ")+" ") {
+			t.Errorf("help does not list %s (%s):\n%s", key, strings.Join(def.Names, ", "), options)
 		}
 	}
 }

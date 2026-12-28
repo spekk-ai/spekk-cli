@@ -153,8 +153,8 @@ func RunObserver(args []string, installDir string) {
 
 	// Skill subcommand: check the first positional arg against the observer skill resolver
 	// before parsing flags as monitoring options.
-	skillName := ExtractSkillArgFromFlagSet(args, ObserverFlags)
-	if skillName != "" {
+	if i := skillArgIndex(args, ObserverFlags); i >= 0 {
+		skillName := args[i]
 		sr := &cli.SkillResolver{
 			Cwd:        cwd(),
 			InstallDir: installDir,
@@ -205,6 +205,10 @@ func RunObserver(args []string, installDir string) {
 			}
 			return
 		}
+		// A scan can push a branch and open a PR, so a mistyped name must
+		// not fall back to one (observer-unknown-skill-exits).
+		fmt.Fprintf(os.Stderr, "Error: %s\n", UnknownSkillError(sr, "observer", skillName))
+		os.Exit(1)
 	}
 
 	cfg := ParseObserverFlags(args)

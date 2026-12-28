@@ -3,11 +3,13 @@ package agent
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"os/signal"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -87,6 +89,17 @@ func ParseBuilderFlags(args []string) BuilderConfig {
 	}
 }
 
+// builderArgError returns the first argument error that the shared parser
+// reports. The parser does not know the skill name at skillIndex, the one
+// positional argument that the builder takes, so it does not see it here.
+// A skillIndex of -1 means that args has no skill name.
+func builderArgError(args []string, skillIndex int) error {
+	if skillIndex >= 0 {
+		args = slices.Delete(slices.Clone(args), skillIndex, skillIndex+1)
+	}
+	return cli.ParseFlags(args, BuilderFlags).Err
+}
+
 // ExtractSkillArg returns the first positional (non-flag) argument
 // from the args list, skipping known builder flags and their values.
 func ExtractSkillArg(args []string) string {
@@ -96,6 +109,16 @@ func ExtractSkillArg(args []string) string {
 // ExtractSkillArgFromFlagSet returns the first positional (non-flag) argument
 // from the args list, skipping known flags (and string-flag values) for the given flag set.
 func ExtractSkillArgFromFlagSet(args []string, flags cli.FlagSet) string {
+	if i := skillArgIndex(args, flags); i >= 0 {
+		return args[i]
+	}
+	return ""
+}
+
+// skillArgIndex returns the index of the first positional argument, or -1
+// when there is none. An empty argument is positional: a script with an
+// unset variable gives an empty name, which is not the same as no name.
+func skillArgIndex(args []string, flags cli.FlagSet) int {
 	flagStrings := make(map[string]bool)
 	stringFlags := make(map[string]bool)
 
@@ -119,9 +142,9 @@ func ExtractSkillArgFromFlagSet(args []string, flags cli.FlagSet) string {
 		if strings.HasPrefix(arg, "-") {
 			continue
 		}
-		return arg
+		return i
 	}
-	return ""
+	return -1
 }
 
 // AssertionResult represents a parsed assertion from the parser.
@@ -174,6 +197,48 @@ func getNextAssertion(spekkBin string, cfg BuilderConfig) (*AssertionResult, err
 		return nil, fmt.Errorf("failed to parse assertion JSON: %w", err)
 	}
 	return &result, nil
+}
+
+// checkFilterIDs returns an error that names the --spec or --assertion ID
+// that is not in the spec tree. spekk next answers "complete" for such an ID,
+// so the loop would wait forever for work that cannot arrive.
+//
+// When the tree cannot be read, no ID can be checked. The command then prints
+// the cause and continues, and the loop reports and retries the same error.
+func checkFilterIDs(spekkBin string, cfg BuilderConfig) error {
+	if cfg.Spec == "" && cfg.Assertion == "" {
+		return nil
+	}
+	type item struct {
+		ID string `json:"id"`
+	}
+	var tree struct {
+		Specs      []item `json:"specs"`
+		Assertions []item `json:"assertions"`
+	}
+	// stderr says why the tree cannot be read, or that the parser skipped a
+	// malformed spec file: a skipped file is one reason for a missing ID.
+	var stderr strings.Builder
+	cmd := exec.Command(spekkBin, "next", "--raw")
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err == nil {
+		err = json.Unmarshal(out, &tree)
+	}
+	if err != nil {
+		colorLog(colorYellow, strings.TrimSpace(fmt.Sprintf("Cannot check the --spec and --assertion IDs: %s\n%s", err, stderr.String())))
+		return nil
+	}
+	unknown := func(kind, id string) error {
+		return errors.New(strings.TrimSpace(fmt.Sprintf("no %s has the ID %q.\n%s", kind, id, stderr.String())))
+	}
+	if cfg.Spec != "" && !slices.Contains(tree.Specs, item{cfg.Spec}) {
+		return unknown("spec", cfg.Spec)
+	}
+	if cfg.Assertion != "" && !slices.Contains(tree.Assertions, item{cfg.Assertion}) {
+		return unknown("assertion", cfg.Assertion)
+	}
+	return nil
 }
 
 // displayAssertion prints assertion details with colored output.
@@ -322,15 +387,18 @@ func RunBuilder(args []string, installDir string) {
 		return
 	}
 
+	// The parser drops an argument that it cannot read. A dropped scope flag
+	// would start a wider build (builder-argument-errors-exit).
+	skillIndex := skillArgIndex(args, BuilderFlags)
+	if err := builderArgError(args, skillIndex); err != nil {
+		colorLog(colorRed, fmt.Sprintf("Error: %s\nRun `spekk builder --help` for usage.", err))
+		os.Exit(1)
+	}
+
 	// A name that is not a builder skill is an error. It must not fall
 	// back to the build loop (builder-unknown-skill-exits).
-	if skillName != "" && !isSkillRun {
-		colorLog(colorRed, fmt.Sprintf("Error: no builder skill has the name %q.", skillName))
-		names := SkillNames(sr, "builder")
-		if len(names) > 0 {
-			colorLog(colorRed, "Available builder skills: "+strings.Join(names, ", "))
-		}
-		colorLog(colorRed, "Run `spekk builder --help` for usage.")
+	if skillIndex >= 0 && !isSkillRun {
+		colorLog(colorRed, fmt.Sprintf("Error: %s", UnknownSkillError(sr, "builder", skillName)))
 		os.Exit(1)
 	}
 
@@ -363,6 +431,15 @@ func RunBuilder(args []string, installDir string) {
 	if cfg.DryRun && skillMessage != "" {
 		colorLog(colorCyan, fmt.Sprintf("Dry run - would run builder skill: %s", skillName))
 		return
+	}
+
+	// An ID that does not exist is an error, before any loop or agent
+	// starts (spec-flag, assertion-flag). A skill run ignores both flags.
+	if !isSkillRun {
+		if err := checkFilterIDs(findSpekkBin(), cfg); err != nil {
+			colorLog(colorRed, fmt.Sprintf("Error: %s", err))
+			os.Exit(1)
+		}
 	}
 
 	// Interactive mode: suppress SIGINT, let claude handle it
@@ -442,9 +519,11 @@ func RunBuilder(args []string, installDir string) {
 			colorLog(colorYellow, "Builder agent was interrupted")
 			os.Exit(1)
 		}
-		if success {
-			colorLog(colorGreen, "Builder agent completed skill work")
+		if !success {
+			colorLog(colorYellow, "Skill run did not succeed.")
+			os.Exit(1)
 		}
+		colorLog(colorGreen, "Builder agent completed skill work")
 		return
 	}
 

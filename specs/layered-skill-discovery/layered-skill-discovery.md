@@ -8,19 +8,20 @@ priority: 1
 
 ## Overview
 
-Skills for coach and builder agents are discovered from layered directories — exactly like agent prompts work today via `PromptResolver`. Users can add their own skills at the local (project) or global (home) level, and package-shipped skills serve as the fallback.
+Skills for the coach, builder and observer agents are discovered from layered directories - exactly like agent prompts work today via `PromptResolver`. Users can add their own skills at the local (project) or global (home) level, and package-shipped skills serve as the fallback.
 
-Previously, skills were hardcoded in a `SKILL_MAP` in `src/coach/cli.js` and the builder had no skill support at all. This spec replaces that with a `SkillResolver` class that mirrors the `PromptResolver` pattern.
+Skills are not hardcoded per agent: a `SkillResolver` finds them by name in layered directories, and the coach, builder and observer commands all use it.
 
 ## Architecture
 
 ### SkillResolver
 
-A new `SkillResolver` class in `src/cli/skill-resolver.js` provides:
-- `resolveSkill(agentName, subcommand)` — returns `{ name, content, source }` or `null`
-- `listSkills(agentName)` — returns `[{ name, source }]`
+`SkillResolver` is a struct in `internal/cli/skill.go`. It provides:
+- `ResolveSkill(agent, subcommand)` — returns a `*Skill` (`Name`, `Content`, `Source`) or `nil`
+- `ListSkills(agent)` — returns `[]SkillEntry` (`Name`, `Source`) from all layers, deduplicated
+- `ListAliases(agent)` — returns the legacy alias map for the agent
 
-Constructor accepts `{ homeDir, cwd }` for testability (same as `PromptResolver`).
+Its `Cwd`, `InstallDir`, `GlobalConfigDir` and `EmbeddedFS` fields let tests point every layer at a temp directory or a test filesystem.
 
 ### Resolution Order (first match wins)
 
@@ -28,7 +29,8 @@ Constructor accepts `{ homeDir, cwd }` for testability (same as `PromptResolver`
 |-------|------|---------|
 | Local | `.spekk/skills/{agent}/*.md` | Project-specific skills |
 | Global | `~/.config/spekk/skills/{agent}/*.md` | User's personal skills across all projects |
-| Package | `specs/coach-skills-system/` (coach) / `specs/builder-skills/` (builder) | Ships with spekk |
+| Package | `<installDir>/specs/coach-skills-system/` (coach), `specs/builder-skills/` (builder), `specs/observer-skills/` (observer) | Skill files next to an install of spekk |
+| Embedded | the same paths inside the binary (`//go:embed` in `embedded.go`) | Built-in skills; the fallback when no directory has the skill |
 
 ### Skill Name Derivation
 
@@ -37,9 +39,10 @@ Constructor accepts `{ homeDir, cwd }` for testability (same as `PromptResolver`
 
 ### Legacy Aliases
 
-For backward compatibility with existing CLI subcommands:
-- `meeting` → `meeting-notes-to-specs-skill`
-- `coordinate` → `coordinator-skill`
+Short subcommand names map to skill filename stems (`legacyAliases` in `internal/cli/skill.go`):
+- coach: `meeting` → `meeting-notes-to-specs-skill`, `coordinate` → `coordinator-skill`, `validate` → `business-model-validator-skill`, `property-tests` → `property-tests-skill`
+- builder: `review` → `review-skill`
+- observer: `coverage-gap` → `coverage-gap-skill`, `prune` → `prune-skill`
 
 ### Skill Activation
 
@@ -47,15 +50,15 @@ When a skill resolves, its full markdown content is inlined into the activation 
 
 ## All Agents Support Skills
 
-- **Coach:** `spekk coach <skill>` (replaces `SKILL_MAP` approach)
-- **Builder:** `spekk builder <skill> [flags]` (first positional arg is checked as skill)
+- **Coach:** `spekk coach <skill>`
+- **Builder:** `spekk builder <skill> [flags]` (first positional arg is the skill name; a name that does not resolve is an error)
 - **Observer:** `spekk observer <skill> [flags]` (added via `observer-skill-discovery` spec; package directory is `specs/observer-skills/`)
 
-Adding a future agent type requires only registering it in `validAgents` (prompts), `packageSkillDirNames` (skills), and `legacyAliases` — no other code paths special-case agent names.
+A future agent type is registered in `validAgents` (prompts), `packageSkillDirNames` (skills) and, when it has short names, `legacyAliases`. Its built-in skill files go in the `//go:embed` list of `embedded.go`, its command goes in `cmd/spekk/main.go`, and `agentHelpExtras` can add options and examples to its help.
 
 ## Dynamic Help
 
-`spekk coach --help`, `spekk builder --help`, and `spekk observer --help` all dynamically list available skills by calling `skillResolver.listSkills()` via the shared `ShowHelp` helper in `internal/agent/launcher.go`.
+`spekk coach --help`, `spekk builder --help`, and `spekk observer --help` all dynamically list available skills by calling `SkillResolver.ListSkills()` via the shared `ShowHelp` helper in `internal/agent/launcher.go`.
 
 ## Assertions
 

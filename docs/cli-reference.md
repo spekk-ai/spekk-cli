@@ -511,7 +511,11 @@ The builder needs the `claude` command on your `PATH`. Each build runs `claude -
 2. Launches Claude Code with the builder prompt. The agent reads the assertion, writes tests where they apply, implements the change, runs the tests, runs `spekk validate`, and commits.
 3. Waits one second and repeats, until `spekk next` reports nothing ready. It then waits five seconds and asks again.
 
-In `--once` mode the exit code is 0 when the build succeeded and 1 when it did not. A skill name as the first positional argument launches one Claude Code session with that skill active, and no loop. A first positional argument that is not the name of a builder skill is an error: the command prints that no builder skill has that name, lists the available builder skills, starts no agent, and exits with status 1. This also applies with `--dry-run`, `--once` and `--interactive`. `spekk builder --help` lists the builder skills. A skill run honors two flags: `--once` composes with it (the run is already one session), and `--dry-run` prints the name of the skill and exits with status 0 without starting Claude Code. A skill run ignores `--spec`, `--assertion`, `--confirm`, `--exit-when-done` and `--interactive`: it launches the agent once with the skill active, as it does without them. It does not check the values of `--spec` and `--assertion`. A skill run handles signals like `--once`: SIGINT or SIGTERM while the agent runs goes to the agent, and the command waits for the agent to exit, does not print `Builder agent completed skill work`, and exits with status 1. After a SIGTERM, or after a second Ctrl+C, a further SIGINT or SIGTERM exits at once with status 128 plus the signal number. A skill run that no signal interrupts exits with status 0.
+In `--once` mode the exit code is 0 when the build succeeded and 1 when it did not.
+
+A wrong argument is an error: the command names it, starts no agent, and exits with status 1, also with `--dry-run`, `--once` and `--interactive`. This applies to an unknown flag, to the `--flag=value` form (write `--spec <id>`, not `--spec=<id>`), to `--spec` or `--assertion` with no value or given twice, and to a second positional argument. It also applies to a `--spec` or `--assertion` ID that does not exist. An ID that exists and has no open work is not an error: the loop waits for new work.
+
+A skill name as the first positional argument launches one Claude Code session with that skill active, and no loop. A first positional argument that is not the name of a builder skill is an error: the command prints that no builder skill has that name, lists the available builder skills, starts no agent, and exits with status 1. This also applies with `--dry-run`, `--once` and `--interactive`. `spekk builder --help` lists the builder skills. A skill run honors two flags: `--once` composes with it (the run is already one session), and `--dry-run` prints the name of the skill and exits with status 0 without starting Claude Code. A skill run ignores `--spec`, `--assertion`, `--confirm`, `--exit-when-done` and `--interactive`: it launches the agent once with the skill active, as it does without them. It does not check the values of `--spec` and `--assertion`, but a flag that is wrong in itself, for example `--spec` with no value, is an error on a skill run too. A skill run handles signals like `--once`: SIGINT or SIGTERM while the agent runs goes to the agent, and the command waits for the agent to exit, does not print `Builder agent completed skill work`, and exits with status 1. After a SIGTERM, or after a second Ctrl+C, a further SIGINT or SIGTERM exits at once with status 128 plus the signal number. A skill run that no signal interrupts exits with status 0 when the agent exits with status 0. When the agent fails, it prints `Skill run did not succeed.` and exits with status 1, with or without `--once`.
 
 ??? info "Lean testing"
 
@@ -536,7 +540,7 @@ spekk coach validate                 # Assess a business idea
 spekk coach property-tests           # Write a property-based test for a promise
 ```
 
-The coach needs the `claude` command on your `PATH`. The first positional argument names a skill. `spekk coach --help` lists the skills it can find. See [Skills](coach-skills.md) for what each built-in skill does and how to add your own.
+The coach needs the `claude` command on your `PATH`. The first positional argument names a skill. A name that is not a coach skill is an error: the command prints that no coach skill has that name, lists the available coach skills, starts no agent, and exits with status 1. `spekk coach --help` lists the skills it can find. See [Skills](coach-skills.md) for what each built-in skill does and how to add your own.
 
 ### `spekk coach`
 
@@ -603,7 +607,7 @@ A scan prints exactly one line that says what the run did: it filed a finding, w
 
 How many observations you receive depends on how often you run it, not on how long a run goes on. Set that with `install-cron`, or with the scheduler you already use.
 
-**Skills.** The observer resolves skills the same way the coach and the builder do: `.spekk/skills/observer/`, then `~/.config/spekk/skills/observer/`, then the skills in the binary. `spekk observer --help` lists them. The built-in skills:
+**Skills.** The observer resolves skills the same way the coach and the builder do: `.spekk/skills/observer/`, then `~/.config/spekk/skills/observer/`, then the skills in the binary. `spekk observer --help` lists them. A first positional argument that is not the name of an observer skill or a subcommand is an error: the command prints that no observer skill has that name, lists the available observer skills, starts no scan, and exits with status 1, also with `--headless` and `--quiet`. Write a subcommand such as `digest` directly after `spekk observer`, before any flag. The built-in skills:
 
 | Skill | Description |
 |-------|-------------|

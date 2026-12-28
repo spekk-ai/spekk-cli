@@ -17,5 +17,5 @@ A skill's subcommand name is derived from its filename stem (minus `.md`). Addit
 - Filename stem is the primary skill name: `my-validator.md` → subcommand `my-validator`
 - Frontmatter `id` field is checked as fallback when no filename match exists
 - Only `.md` files are considered as skills (non-`.md` files are ignored)
-- `listSkills()` returns skill names derived from filename stems
-- `listSkills()` deduplicates across layers — earlier layers (local) take precedence
+- `ListSkills()` returns skill names derived from filename stems
+- `ListSkills()` deduplicates across layers - earlier layers (local) take precedence
