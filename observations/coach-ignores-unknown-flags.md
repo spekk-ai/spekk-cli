@@ -4,6 +4,7 @@ type: underspecified_spec
 severity: medium
 status: open
 created: 2026-12-29T12:00:00Z
+announced: 2026-12-29T20:02:49Z
 affected:
   - cmd/spekk/main.go
   - specs/layered-skill-discovery/assertions/coach-unknown-skill-exits.md
