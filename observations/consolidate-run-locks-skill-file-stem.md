@@ -4,6 +4,7 @@ type: code_spec_misalignment
 severity: medium
 status: open
 created: 2026-12-30T12:00:00Z
+announced: 2026-12-30T20:04:52Z
 affected:
   - internal/agent/observer.go
   - internal/cli/skill.go
