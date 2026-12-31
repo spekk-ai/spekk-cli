@@ -4,6 +4,7 @@ type: underspecified_spec
 severity: medium
 status: open
 created: 2026-12-31T12:00:00Z
+announced: 2026-12-31T20:04:49Z
 affected:
   - cmd/spekk/main.go
   - internal/agent/launcher.go
