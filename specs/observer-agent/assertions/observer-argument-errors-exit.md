@@ -3,7 +3,7 @@ id: observer-argument-errors-exit
 parent: observer-agent
 created: 2026-12-28T12:00:00Z
 priority: 1
-status: not_started
+status: done
 ---
 
 # `spekk observer` with an argument error exits with status 1
@@ -18,3 +18,5 @@ The shared parser reports unknown arguments, a string flag with no value, and a 
 - `spekk observer --help` still prints the help.
 - Arguments that the parser accepts behave as before.
 - `docs/cli-reference.md` states that the observer rejects argument errors.
+
+**Tests:** cmd/spekk/agent_wrong_argument_test.go (TestWrongArgumentStartsNoAgent/observer_unknown_flag*, observer_flag=value, observer_flag_with_no_value, observer_repeated_flag and observer_second_positional_argument for the error, the exit status, and no agent; observer_help_with_an_unknown_flag for the help; observer_every_flag_on_a_skill_run, observer_skill and observer_with_no_name for accepted arguments), internal/agent/observer_test.go (TestRunObserver_RefusesRemovedIntervalFlag), internal/agent/observer_mcp_test.go (TestRunObserver_RefusesBadMCPConfig for `--mcp-config` with no value)

@@ -2,7 +2,7 @@
 slug: observer-ignores-unknown-flags
 type: underspecified_spec
 severity: medium
-status: open
+status: resolved
 created: 2026-12-28T12:00:00Z
 announced: 2026-12-28T20:02:48Z
 affected:

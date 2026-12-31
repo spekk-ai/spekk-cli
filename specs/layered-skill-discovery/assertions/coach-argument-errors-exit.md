@@ -3,7 +3,7 @@ id: coach-argument-errors-exit
 parent: layered-skill-discovery
 created: 2026-12-29T12:00:00Z
 priority: 1
-status: not_started
+status: done
 ---
 
 # `spekk coach` with an unknown flag exits with status 1
@@ -16,3 +16,5 @@ status: not_started
 - `spekk coach` with no argument, and `spekk coach --help`, `-h` or `help`, behave as before.
 - A name that resolves as a coach skill behaves as before, including the transcript argument of `meeting`.
 - `docs/cli-reference.md` states that `spekk coach` rejects an unknown flag.
+
+**Tests:** cmd/spekk/agent_wrong_argument_test.go (TestWrongArgumentStartsNoAgent/coach_unknown_flag, coach_unknown_flag_after_a_skill_name, coach_unknown_short_flag and coach_flag=value for the error, the exit status, and no agent; coach_with_no_name, coach_help, coach_help_flag and coach_skill_with_a_transcript for the calls that behave as before)

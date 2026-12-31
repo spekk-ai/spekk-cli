@@ -18,8 +18,9 @@ var lockNameSafe = regexp.MustCompile(`[^a-zA-Z0-9._-]+`)
 // Each skill locks its own file (`.spekk/observer-<skill>.lock`), so a
 // scheduled skill run does not exit only because the default loop is
 // active. The default loop (empty skillName) keeps
-// `.spekk/observer-loop.lock`, and `consolidate` keeps
-// `.spekk/observer-consolidate.lock` under the same rule.
+// `.spekk/observer-loop.lock`. skillName is the InvocationName of the skill
+// and not its filename, so `consolidate` locks
+// `.spekk/observer-consolidate.lock`.
 func ObserverLockFile(wd, skillName string) string {
 	name := "observer-loop.lock"
 	if skillName != "" {
@@ -81,7 +82,7 @@ func RemovedObserverFlag(args []string) (flag, message string) {
 }
 
 // ParseObserverFlags parses args into an ObserverConfig. It returns no
-// error: mcpArgs checks --mcp-config before the launch.
+// error: RunObserver checks the arguments with mcpArgs and argError.
 func ParseObserverFlags(args []string) ObserverConfig {
 	parsed := cli.ParseFlags(args, ObserverFlags)
 	return ObserverConfig{
@@ -151,10 +152,28 @@ func RunObserver(args []string, installDir string) {
 		os.Exit(1)
 	}
 
-	// Skill subcommand: check the first positional arg against the observer skill resolver
-	// before parsing flags as monitoring options.
-	if i := skillArgIndex(args, ObserverFlags); i >= 0 {
-		skillName := args[i]
+	// The flags apply to a scan and to a skill run
+	// (`spekk observer <skill> [flags]`).
+	cfg := ParseObserverFlags(args)
+	cfg.InstallDir = installDir
+	mcpArgs, err := cfg.mcpArgs()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %s\n", err)
+		os.Exit(1)
+	}
+
+	// The parser drops an argument that it cannot read. The run would then
+	// start without what the user asked for (observer-argument-errors-exit).
+	skillIndex := skillArgIndex(args, ObserverFlags)
+	if err := argError(args, skillIndex, ObserverFlags); err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %s\nRun `spekk observer --help` for usage.\n", err)
+		os.Exit(1)
+	}
+
+	// Skill subcommand: check the first positional arg against the observer
+	// skill resolver.
+	if skillIndex >= 0 {
+		skillName := args[skillIndex]
 		sr := &cli.SkillResolver{
 			Cwd:        cwd(),
 			InstallDir: installDir,
@@ -164,15 +183,6 @@ func RunObserver(args []string, installDir string) {
 			wd, _ := os.Getwd()
 			fmt.Println("Working directory:", wd)
 			fmt.Println()
-
-			// Flags still apply in skill mode (`spekk observer <skill> [flags]`),
-			// so parse them and pass the preferences along with the skill content.
-			cfg := ParseObserverFlags(args)
-			mcpArgs, err := cfg.mcpArgs()
-			if err != nil {
-				fmt.Fprintf(os.Stderr, "Error: %s\n", err)
-				os.Exit(1)
-			}
 
 			skillMsg, err := BuildSkillMessage(installDir, "observer", skillName, args)
 			if err != nil {
@@ -192,7 +202,7 @@ func RunObserver(args []string, installDir string) {
 			}
 			if cfg.Headless {
 				wd, _ := os.Getwd()
-				lockFile := ObserverLockFile(wd, skill.Name)
+				lockFile := ObserverLockFile(wd, sr.InvocationName("observer", skill))
 				if err := LaunchHeadless(cfg.ClaudePath, lockFile, message, mcpArgs...); err != nil {
 					fmt.Fprintf(os.Stderr, "Error: %s\n", err)
 					os.Exit(1)
@@ -208,14 +218,6 @@ func RunObserver(args []string, installDir string) {
 		// A scan can push a branch and open a PR, so a mistyped name must
 		// not fall back to one (observer-unknown-skill-exits).
 		fmt.Fprintf(os.Stderr, "Error: %s\n", UnknownSkillError(sr, "observer", skillName))
-		os.Exit(1)
-	}
-
-	cfg := ParseObserverFlags(args)
-	cfg.InstallDir = installDir
-	mcpArgs, err := cfg.mcpArgs()
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error: %s\n", err)
 		os.Exit(1)
 	}
 

@@ -110,10 +110,28 @@ func parseFrontmatterID(content string) string {
 	return strings.TrimSpace(idm[1])
 }
 
+// plainNameRe matches a name that a user can type as it is in a shell. An id
+// in quotes or with a YAML comment does not match.
+var plainNameRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]*$`)
+
+// InvocationName returns the name that starts the skill: its frontmatter id
+// when that id resolves to this skill, or else its filename stem.
+func (r *SkillResolver) InvocationName(agent string, skill *Skill) string {
+	id := parseFrontmatterID(skill.Content)
+	if plainNameRe.MatchString(id) {
+		if s := r.ResolveSkill(agent, id); s != nil && s.Name == skill.Name && s.Source == skill.Source {
+			return id
+		}
+	}
+	return skill.Name
+}
+
 // ResolveSkill finds a skill by subcommand name for an agent.
-// Returns nil if not found.
+// Returns nil if not found. A name that is not a local path, such as one that
+// starts with "../", is never found: it would load a file outside the skill
+// directories. An empty name is not a local path.
 func (r *SkillResolver) ResolveSkill(agent, subcommand string) *Skill {
-	if subcommand == "" {
+	if !filepath.IsLocal(subcommand) {
 		return nil
 	}
 

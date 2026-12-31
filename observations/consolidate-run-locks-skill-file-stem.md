@@ -2,7 +2,7 @@
 slug: consolidate-run-locks-skill-file-stem
 type: code_spec_misalignment
 severity: medium
-status: open
+status: resolved
 created: 2026-12-30T12:00:00Z
 announced: 2026-12-30T20:04:52Z
 affected:

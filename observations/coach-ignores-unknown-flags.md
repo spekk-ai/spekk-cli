@@ -2,7 +2,7 @@
 slug: coach-ignores-unknown-flags
 type: underspecified_spec
 severity: medium
-status: open
+status: resolved
 created: 2026-12-29T12:00:00Z
 announced: 2026-12-29T20:02:49Z
 affected:

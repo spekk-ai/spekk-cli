@@ -16,10 +16,10 @@ When a user runs `spekk observer <skill-name> [args...]` and `<skill-name>` reso
 
 ## Success Criteria
 
-- `RunObserver` in `internal/agent/observer.go` checks the first positional arg against `SkillResolver.ResolveSkill("observer", arg)` before parsing flags as monitoring options
+- `RunObserver` in `internal/agent/observer.go` checks the first positional arg, before or after the flags, against `SkillResolver.ResolveSkill("observer", arg)`
 - If a skill resolves, `BuildSkillMessage(installDir, "observer", skillName, args)` is called and the result is appended to the activation message
 - The activation message contains the skill content wrapped in `<skill-content>` tags (delegated through the existing `BuildSkillMessage` helper)
-- If no skill is provided or the first arg starts with `-` (flag), observer falls back to its existing flag-parsing behavior (`--quiet`, `--headless`, `--claude-path`)
+- If there is no positional arg, the observer runs a scan. The flags (`--quiet`, `--headless`, `--claude-path`, `--mcp-config`) apply to a scan and to a skill run, and an argument error stops both (`observer-argument-errors-exit`)
 - If the first positional arg does not resolve as a skill, the command exits with an error and starts no agent (`observer-unknown-skill-exits`)
 - Skill invocation does not break existing observer flag behavior — `spekk observer --quiet` still works
 - Tests verify both the skill-found and skill-not-found paths for observer
