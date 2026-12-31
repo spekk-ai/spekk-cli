@@ -185,6 +185,7 @@ func TestOnceBuilderUninterruptedBuildExitCodes(t *testing.T) {
 	bin := buildBuilderLoopCLI(t)
 	once := []string{"builder", "--once"}
 	skill := []string{"builder", "signal-check"}
+	interactive := []string{"builder", "--interactive"}
 	for _, tc := range []struct {
 		name, fake, line string
 		args             []string
@@ -195,6 +196,9 @@ func TestOnceBuilderUninterruptedBuildExitCodes(t *testing.T) {
 		{"skill run agent completes work", "#!/bin/sh\nexit 0\n", "Builder agent completed skill work", skill, 0},
 		{"skill run agent fails", "#!/bin/sh\nexit 1\n", "Skill run did not succeed.", skill, 1},
 		{"skill run once agent fails", "#!/bin/sh\nexit 1\n", "Skill run did not succeed.", append(skill, "--once"), 1},
+		// interactive-flag
+		{"interactive session ends", "#!/bin/sh\nexit 0\n", "Builder agent session ended", interactive, 0},
+		{"interactive agent fails", "#!/bin/sh\nexit 1\n", "Builder agent session did not succeed.", interactive, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fakeDir := t.TempDir()
@@ -211,6 +215,105 @@ func TestOnceBuilderUninterruptedBuildExitCodes(t *testing.T) {
 			failed := !strings.Contains(tc.line, "completed")
 			if exit != tc.exit || !strings.Contains(out, tc.line) || strings.Contains(out, "interrupted") || failed && strings.Contains(out, "Builder agent completed") {
 				t.Fatalf("uninterrupted %s run must exit %d and print %q, not an interruption: exit %d\n%s", strings.Join(tc.args, " "), tc.exit, tc.line, exit, out)
+			}
+		})
+	}
+}
+
+// spekk builder --assertion <id> builds the assertion one time and exits with
+// the status that --once gives, also when the assertion is done and stays done
+// (assertion-flag). --spec keeps the loop: the time limit stops it.
+func TestBuilderAssertionBuildsOnce(t *testing.T) {
+	bin := buildBuilderLoopCLI(t)
+	for _, tc := range []struct {
+		name   string
+		args   []string
+		ready  bool
+		status int // exit status of the fake agent
+		exit   int
+		loops  bool
+	}{
+		{"done assertion", []string{"--assertion", "work"}, false, 0, 0, false},
+		{"open assertion", []string{"--assertion", "work"}, true, 0, 0, false},
+		{"agent fails", []string{"--assertion", "work"}, true, 1, 1, false},
+		{"exit when done", []string{"--assertion", "work", "--exit-when-done"}, false, 0, 0, false},
+		{"spec keeps the loop", []string{"--spec", "sample"}, true, 0, -1, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fakeDir := t.TempDir()
+			marker := filepath.Join(fakeDir, "launched")
+			fake := "#!/bin/sh\necho launch >> '" + marker + "'\nexit " + strconv.Itoa(tc.status) + "\n"
+			if err := os.WriteFile(filepath.Join(fakeDir, "claude"), []byte(fake), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			out, err := runBuilderLoopCommandWithPath(bin, builderLoopFixture(t, tc.ready), append([]string{"builder"}, tc.args...), 4*time.Second, fakeDir)
+			exit := 0
+			var exitErr *exec.ExitError
+			if errors.As(err, &exitErr) {
+				exit = exitErr.ExitCode()
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			data, err := os.ReadFile(marker)
+			if err != nil {
+				t.Fatalf("the agent did not start: %v\n%s", err, out)
+			}
+			launches := strings.Count(string(data), "launch\n")
+			if exit != tc.exit || !tc.loops && launches != 1 || tc.loops && launches < 2 {
+				t.Fatalf("must exit %d (got %d) and start the agent one time, or again and again: %t (got %d):\n%s", tc.exit, exit, tc.loops, launches, out)
+			}
+		})
+	}
+}
+
+// Ctrl+C while the command looks up the --spec or --assertion ID, before any
+// loop or session, ends the command with a message and starts no agent. The
+// fake git holds the lookup until the command reports the signal.
+func TestBuilderInterruptDuringIDCheck(t *testing.T) {
+	bin := buildBuilderLoopCLI(t)
+	realGit, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, flag := range []string{"--exit-when-done", "--interactive"} {
+		t.Run(flag, func(t *testing.T) {
+			fakeDir := t.TempDir()
+			slow := filepath.Join(fakeDir, "slow")
+			agent := filepath.Join(fakeDir, "agent")
+			for name, script := range map[string]string{
+				"claude": "#!/bin/sh\n: > '" + agent + "'\n",
+				"git":    "#!/bin/sh\nif mkdir '" + slow + "' 2>/dev/null; then sleep 1; fi\nexec '" + realGit + "' \"$@\"\n",
+			} {
+				if err := os.WriteFile(filepath.Join(fakeDir, name), []byte(script), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, bin, "builder", "--spec", "sample", flag)
+			cmd.Dir = builderLoopFixture(t, true)
+			cmd.Env = append(os.Environ(), "PATH="+fakeDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+			var output strings.Builder
+			cmd.Stdout = &output
+			cmd.Stderr = &output
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			for {
+				if _, err := os.Stat(slow); err == nil {
+					break
+				}
+				if ctx.Err() != nil {
+					t.Fatal("the ID check did not start git")
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			if err := cmd.Process.Signal(os.Interrupt); err != nil {
+				t.Fatal(err)
+			}
+			err := cmd.Wait()
+			if _, statErr := os.Stat(agent); statErr == nil || err != nil || !strings.Contains(output.String(), "Received SIGINT. Exiting gracefully...") {
+				t.Fatalf("must report Ctrl+C, exit 0 and start no agent: %v\n%s", err, output.String())
 			}
 		})
 	}
@@ -1434,6 +1537,21 @@ func TestAgentLoopSignalsKeepOldBehavior(t *testing.T) {
 		}
 		if ws, ok := exit.Sys().(syscall.WaitStatus); !ok || !ws.Signaled() || ws.Signal() != syscall.SIGTERM {
 			t.Fatalf("builder --once must end by SIGTERM: %v\n%s", err, out)
+		}
+	})
+
+	// The command ignores SIGINT during an interactive session, and SIGTERM
+	// ends it at once. The agent ends the session after the signal.
+	t.Run("builder --interactive SIGINT and SIGTERM during session", func(t *testing.T) {
+		for _, sig := range []os.Signal{os.Interrupt, syscall.SIGTERM} {
+			claude := "#!/bin/sh\nprintf 'AGENT_READY\\n'\nsleep 0.5\nexit 0\n"
+			out, err := run(t, builderLoopFixture(t, true), []string{"builder", "--interactive"}, map[string]string{"claude": claude}, map[string]os.Signal{"AGENT_READY": sig})
+			ended := err == nil && strings.Contains(out, "Builder agent session ended")
+			var exit *exec.ExitError
+			terminated := errors.As(err, &exit) && exit.Sys().(syscall.WaitStatus).Signal() == syscall.SIGTERM
+			if sig == os.Interrupt && !ended || sig == syscall.SIGTERM && !terminated {
+				t.Fatalf("%s: wrong end of the session: %v\n%s", sig, err, out)
+			}
 		}
 	})
 

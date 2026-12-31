@@ -937,6 +937,15 @@ func launchCoachAgent(args []string) {
 		return
 	}
 
+	// The coach has no other flag. A dropped flag would start the default
+	// session (coach-argument-errors-exit).
+	for _, arg := range args {
+		if strings.HasPrefix(arg, "-") {
+			fmt.Fprintf(os.Stderr, "Error: unknown argument %q\nRun `spekk coach --help` for usage.\n", arg)
+			os.Exit(1)
+		}
+	}
+
 	// Build activation message
 	opts := agent.LaunchOptions{
 		Agent:      "coach",
@@ -956,7 +965,7 @@ func launchCoachAgent(args []string) {
 				os.Exit(1)
 			}
 			opts.ExtraMessage = skillMsg
-		} else if !strings.HasPrefix(args[0], "-") {
+		} else {
 			// A mistyped name must not fall back to the default session
 			// (coach-unknown-skill-exits).
 			fmt.Fprintf(os.Stderr, "Error: %s\n", agent.UnknownSkillError(sr, "coach", args[0]))

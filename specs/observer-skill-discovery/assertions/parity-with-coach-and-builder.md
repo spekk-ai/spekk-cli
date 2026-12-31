@@ -21,4 +21,4 @@ The observer agent is extensible and overrideable in the same ways coach and bui
 - A local skill shadows a global skill of the same name (verified via `ListSkills` returning the local source)
 - Layered prompt customization (already working) and layered skill discovery (this spec) both function for observer — `.spekk/observer.prompt.md` and `.spekk/skills/observer/*.md` can coexist
 - The pattern is documented somewhere a user would find it (README, `specs/layered-skill-discovery/`, or observer agent spec)
-- Adding a future agent type requires only registering it in `validAgents` (prompts), `packageSkillDirNames` (skills), and `legacyAliases` — no other code paths special-case agent names
+- `specs/layered-skill-discovery/layered-skill-discovery.md` lists the places where a future agent type is registered

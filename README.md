@@ -338,7 +338,7 @@ spekk builder                # Build assertions in a loop (default)
 spekk builder --once         # Build one assertion, then exit
 spekk builder --dry-run      # Print the next assertion, build nothing
 spekk builder --spec auth    # Only assertions in one spec
-spekk builder --assertion login-button  # One assertion, whatever its status
+spekk builder --assertion login-button  # Build one assertion one time, whatever its status
 spekk builder --confirm      # Ask before each build
 spekk builder --interactive  # Work with the builder in one session
 ```

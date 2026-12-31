@@ -65,7 +65,7 @@ User says something like:
 
 3. **Coordinator** - Dependency analysis and branch-scoped work planning
    - Triggers: "plan the work", "organize branches", "dependency graph", "parallel work"
-   - CLI: `spekk coach coordinator`
+   - CLI: `spekk coach coordinate`
 
 **When triggered:**
 - Suggest the skill: "I can [specific value]. Want me to do that?"

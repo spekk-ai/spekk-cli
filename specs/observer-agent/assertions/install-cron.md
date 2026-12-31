@@ -19,6 +19,8 @@ is explicitly a cron-based stopgap: the future upgrade to Go-owned scheduling
 `specs/observer-agent/observer-agent.md` and is out of scope here. This stage
 requires Go changes to add the subcommand.
 
+**Tests:** internal/agent/observer_cron_test.go, cmd/spekk/observer_skill_name_test.go (TestObserverSkillRunUsesSkillID for the lock file of a skill run)
+
 ## Success Criteria
 
 - `spekk observer install-cron` installs two crontab entries: one running
@@ -112,7 +114,9 @@ non-functional. Each installed line must satisfy all of:
   each other. Each headless run locks a file derived from what it runs: the
   default loop locks `.spekk/observer-loop.lock`, and a skill run locks
   `.spekk/observer-<skill>.lock` (so `consolidate` locks
-  `.spekk/observer-consolidate.lock`). Distinct lock files mean the loop, the
+  `.spekk/observer-consolidate.lock`). `<skill>` is the frontmatter `id` of
+  the skill when that id starts it, or else its filename stem, so every name
+  that starts one skill locks one file. Distinct lock files mean the loop, the
   consolidate entry, and any scheduled custom skill never block each other —
   only two invocations of the same thing overlap on a lock.
 - **The child session finds `spekk` on PATH.** The headless launch prepends

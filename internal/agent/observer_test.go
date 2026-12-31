@@ -238,14 +238,6 @@ func TestObserverLockFile_PerSkill(t *testing.T) {
 	}
 }
 
-func TestObserverLockFile_ConsolidateKeepsItsPath(t *testing.T) {
-	got := ObserverLockFile("/proj", "consolidate")
-	want := filepath.Join("/proj", ".spekk", "observer-consolidate.lock")
-	if got != want {
-		t.Errorf("expected %q, got %q", want, got)
-	}
-}
-
 func TestObserverLockFile_SanitizesUnsafeNames(t *testing.T) {
 	got := ObserverLockFile("/proj", "../evil/skill name")
 	want := filepath.Join("/proj", ".spekk", "observer-..-evil-skill-name.lock")

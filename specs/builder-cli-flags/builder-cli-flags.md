@@ -37,7 +37,7 @@ When the builder agent cannot start, `spekk builder` (with or without `--once`) 
 | `--exit-when-done` | Exit when no open assertion remains in a continuous builder loop |
 | `--dry-run` | Preview what would be built, don't launch Claude |
 | `--spec <id>` | Work only on assertions in this spec |
-| `--assertion <id>` | Work only on this specific assertion |
+| `--assertion <id>` | Build this specific assertion one time, then exit |
 | `--confirm` | Ask y/n before each build |
 | `--interactive` / `-i` | Run Claude in interactive (non-headless) mode |
 

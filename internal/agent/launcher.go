@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -140,7 +141,7 @@ var agentHelpExtras = map[string]struct {
   --exit-when-done       Exit after the last assertion in continuous mode
   --dry-run, -d          Print what would run and exit; start no agent
   --spec, -s <id>        Build only the assertions of this spec
-  --assertion <id>       Build this assertion, whatever its status
+  --assertion <id>       Build this assertion one time, whatever its status
   --confirm, -c          Ask before each build
   --interactive, -i      Work with the builder in one interactive session
   A skill run honors only --once and --dry-run.
@@ -163,8 +164,8 @@ var agentHelpExtras = map[string]struct {
 }
 
 // SkillNames returns the names of the skills that the resolver finds for an
-// agent in all layers. A skill with a legacy alias shows the alias, which
-// is the name a user types.
+// agent in all layers. Each name is the one a user types: the legacy alias, or
+// else the InvocationName of the skill. A name appears once.
 func SkillNames(sr *cli.SkillResolver, agent string) []string {
 	reverseAliases := make(map[string]string)
 	for alias, stem := range sr.ListAliases(agent) {
@@ -175,8 +176,12 @@ func SkillNames(sr *cli.SkillResolver, agent string) []string {
 		name := s.Name
 		if alias, ok := reverseAliases[s.Name]; ok {
 			name = alias
+		} else if skill := sr.ResolveSkill(agent, s.Name); skill != nil {
+			name = sr.InvocationName(agent, skill)
 		}
-		names = append(names, name)
+		if !slices.Contains(names, name) {
+			names = append(names, name)
+		}
 	}
 	return names
 }

@@ -89,15 +89,15 @@ func ParseBuilderFlags(args []string) BuilderConfig {
 	}
 }
 
-// builderArgError returns the first argument error that the shared parser
-// reports. The parser does not know the skill name at skillIndex, the one
-// positional argument that the builder takes, so it does not see it here.
-// A skillIndex of -1 means that args has no skill name.
-func builderArgError(args []string, skillIndex int) error {
+// argError returns the first argument error that the shared parser reports for
+// the flags of an agent. The parser does not know the skill name at skillIndex,
+// the one positional argument that the builder and the observer take, so it does
+// not see it here. A skillIndex of -1 means that args has no skill name.
+func argError(args []string, skillIndex int, flags cli.FlagSet) error {
 	if skillIndex >= 0 {
 		args = slices.Delete(slices.Clone(args), skillIndex, skillIndex+1)
 	}
-	return cli.ParseFlags(args, BuilderFlags).Err
+	return cli.ParseFlags(args, flags).Err
 }
 
 // ExtractSkillArg returns the first positional (non-flag) argument
@@ -359,6 +359,11 @@ func launchClaude(claudeArgs []string, holder *processHolder) (bool, error) {
 func RunBuilder(args []string, installDir string) {
 	cfg := ParseBuilderFlags(args)
 	cfg.InstallDir = installDir
+	// spekk next returns the same assertion again for --assertion, also when it
+	// is done, so a loop would build it until it is stopped (assertion-flag).
+	if cfg.Assertion != "" {
+		cfg.Once = true
+	}
 
 	sr := &cli.SkillResolver{
 		Cwd:        cwd(),
@@ -390,7 +395,7 @@ func RunBuilder(args []string, installDir string) {
 	// The parser drops an argument that it cannot read. A dropped scope flag
 	// would start a wider build (builder-argument-errors-exit).
 	skillIndex := skillArgIndex(args, BuilderFlags)
-	if err := builderArgError(args, skillIndex); err != nil {
+	if err := argError(args, skillIndex, BuilderFlags); err != nil {
 		colorLog(colorRed, fmt.Sprintf("Error: %s\nRun `spekk builder --help` for usage.", err))
 		os.Exit(1)
 	}
@@ -433,23 +438,8 @@ func RunBuilder(args []string, installDir string) {
 		return
 	}
 
-	// An ID that does not exist is an error, before any loop or agent
-	// starts (spec-flag, assertion-flag). A skill run ignores both flags.
-	if !isSkillRun {
-		if err := checkFilterIDs(findSpekkBin(), cfg); err != nil {
-			colorLog(colorRed, fmt.Sprintf("Error: %s", err))
-			os.Exit(1)
-		}
-	}
-
-	// Interactive mode: suppress SIGINT, let claude handle it
-	if cfg.Interactive && skillMessage == "" {
-		signal.Ignore(syscall.SIGINT)
-		launchInteractiveBuilder(cfg)
-		return
-	}
-
-	// Non-interactive modes: manage SIGINT, and SIGTERM during a build.
+	// Manage SIGINT, and SIGTERM during a build. An interactive session ends
+	// this handler before it starts claude.
 	stop := newAgentStop()
 	// A second SIGINT during a build sets afterBuild, also in --once: the
 	// command waits for the agent, and a further signal exits at once.
@@ -458,7 +448,9 @@ func RunBuilder(args []string, installDir string) {
 
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
+	handlerDone := make(chan struct{})
 	go func() {
+		defer close(handlerDone)
 		for sig := range sigCh {
 			if sig == syscall.SIGTERM {
 				if stop.handle(sig, false) {
@@ -489,13 +481,33 @@ func RunBuilder(args []string, installDir string) {
 				exitOnNextSignal(sigCh)
 			} else {
 				colorLog(colorYellow, "\nReceived SIGINT. Exiting gracefully...")
-				if !cfg.Once && skillMessage == "" {
+				if !cfg.Once && !cfg.Interactive && skillMessage == "" {
 					colorLog(colorGreen, formatLoopComplete(completed.Load()))
 				}
 				os.Exit(0)
 			}
 		}
 	}()
+
+	// An ID that does not exist is an error, before any loop or agent
+	// starts (spec-flag, assertion-flag). A skill run ignores both flags.
+	if !isSkillRun {
+		if err := checkFilterIDs(findSpekkBin(), cfg); err != nil {
+			colorLog(colorRed, fmt.Sprintf("Error: %s", err))
+			os.Exit(1)
+		}
+	}
+
+	// Interactive mode: suppress SIGINT, let claude handle it. A signal that
+	// the handler already has ends the command here, before claude starts.
+	if cfg.Interactive && skillMessage == "" {
+		signal.Stop(sigCh)
+		close(sigCh)
+		<-handlerDone
+		signal.Ignore(syscall.SIGINT)
+		launchInteractiveBuilder(cfg)
+		return
+	}
 
 	if skillMessage != "" {
 		// Like --once: a signal goes to the agent, and the command waits
@@ -746,9 +758,11 @@ func launchInteractiveBuilder(cfg BuilderConfig) {
 		colorLog(colorRed, fmt.Sprintf("Error: %s", launchErr))
 		os.Exit(1)
 	}
-	if success {
-		colorLog(colorGreen, "Builder agent session ended")
+	if !success {
+		colorLog(colorYellow, "Builder agent session did not succeed.")
+		os.Exit(1)
 	}
+	colorLog(colorGreen, "Builder agent session ended")
 }
 
 func hasHelp(args []string) bool {

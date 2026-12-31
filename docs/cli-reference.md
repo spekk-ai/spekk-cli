@@ -484,7 +484,7 @@ spekk builder --once                 # Build one assertion, then exit
 spekk builder --exit-when-done       # Exit after the last assertion
 spekk builder --dry-run              # Print the next assertion, build nothing
 spekk builder --spec authentication  # Only this spec's assertions
-spekk builder --assertion login      # Build one assertion, whatever its status
+spekk builder --assertion login      # Build this assertion one time, whatever its status
 spekk builder --confirm              # Ask before each build
 spekk builder --interactive          # Work with the builder in one session
 spekk builder my-skill               # Launch with a builder skill active
@@ -501,7 +501,7 @@ spekk builder review                 # Review what was built, in a fresh session
 | `--exit-when-done` | | Exit with status 0 when no assertion remains, and report the count |
 | `--dry-run` | `-d` | Print the next assertion and exit. On a skill run, print the name of the skill and exit. Claude Code does not start |
 | `--spec <id>` | `-s` | Only assertions of this spec |
-| `--assertion <id>` | | Build this assertion, whatever its status |
+| `--assertion <id>` | | Build this assertion one time, whatever its status, then exit |
 | `--confirm` | `-c` | Ask `y/n/q` before each build: build, skip, or quit |
 | `--interactive` | `-i` | Start Claude Code with the builder prompt as the system prompt, and wait for your input |
 
@@ -511,11 +511,11 @@ The builder needs the `claude` command on your `PATH`. Each build runs `claude -
 2. Launches Claude Code with the builder prompt. The agent reads the assertion, writes tests where they apply, implements the change, runs the tests, runs `spekk validate`, and commits.
 3. Waits one second and repeats, until `spekk next` reports nothing ready. It then waits five seconds and asks again.
 
-In `--once` mode the exit code is 0 when the build succeeded and 1 when it did not.
+With `--once` or `--assertion`, the exit code is 0 when the build succeeded and 1 when it did not. With `--interactive`, it is 0 when Claude Code exits with status 0, and 1 when Claude Code fails.
 
 A wrong argument is an error: the command names it, starts no agent, and exits with status 1, also with `--dry-run`, `--once` and `--interactive`. This applies to an unknown flag, to the `--flag=value` form (write `--spec <id>`, not `--spec=<id>`), to `--spec` or `--assertion` with no value or given twice, and to a second positional argument. It also applies to a `--spec` or `--assertion` ID that does not exist. An ID that exists and has no open work is not an error: the loop waits for new work.
 
-A skill name as the first positional argument launches one Claude Code session with that skill active, and no loop. A first positional argument that is not the name of a builder skill is an error: the command prints that no builder skill has that name, lists the available builder skills, starts no agent, and exits with status 1. This also applies with `--dry-run`, `--once` and `--interactive`. `spekk builder --help` lists the builder skills. A skill run honors two flags: `--once` composes with it (the run is already one session), and `--dry-run` prints the name of the skill and exits with status 0 without starting Claude Code. A skill run ignores `--spec`, `--assertion`, `--confirm`, `--exit-when-done` and `--interactive`: it launches the agent once with the skill active, as it does without them. It does not check the values of `--spec` and `--assertion`, but a flag that is wrong in itself, for example `--spec` with no value, is an error on a skill run too. A skill run handles signals like `--once`: SIGINT or SIGTERM while the agent runs goes to the agent, and the command waits for the agent to exit, does not print `Builder agent completed skill work`, and exits with status 1. After a SIGTERM, or after a second Ctrl+C, a further SIGINT or SIGTERM exits at once with status 128 plus the signal number. A skill run that no signal interrupts exits with status 0 when the agent exits with status 0. When the agent fails, it prints `Skill run did not succeed.` and exits with status 1, with or without `--once`.
+A skill name as the first positional argument launches one Claude Code session with that skill active, and no loop. A first positional argument that is not the name of a builder skill, or that is a path outside the skill directories (`../notes`), is an error: the command prints that no builder skill has that name, lists the available builder skills, starts no agent, and exits with status 1. This also applies with `--dry-run`, `--once` and `--interactive`. `spekk builder --help` lists the builder skills. A skill run honors two flags: `--once` composes with it (the run is already one session), and `--dry-run` prints the name of the skill and exits with status 0 without starting Claude Code. A skill run ignores `--spec`, `--assertion`, `--confirm`, `--exit-when-done` and `--interactive`: it launches the agent once with the skill active, as it does without them. It does not check the values of `--spec` and `--assertion`, but a flag that is wrong in itself, for example `--spec` with no value, is an error on a skill run too. A skill run handles signals like `--once`: SIGINT or SIGTERM while the agent runs goes to the agent, and the command waits for the agent to exit, does not print `Builder agent completed skill work`, and exits with status 1. After a SIGTERM, or after a second Ctrl+C, a further SIGINT or SIGTERM exits at once with status 128 plus the signal number. A skill run that no signal interrupts exits with status 0 when the agent exits with status 0. When the agent fails, it prints `Skill run did not succeed.` and exits with status 1, with or without `--once`.
 
 ??? info "Lean testing"
 
@@ -540,7 +540,7 @@ spekk coach validate                 # Assess a business idea
 spekk coach property-tests           # Write a property-based test for a promise
 ```
 
-The coach needs the `claude` command on your `PATH`. The first positional argument names a skill. A name that is not a coach skill is an error: the command prints that no coach skill has that name, lists the available coach skills, starts no agent, and exits with status 1. `spekk coach --help` lists the skills it can find. See [Skills](coach-skills.md) for what each built-in skill does and how to add your own.
+The coach needs the `claude` command on your `PATH`. The first positional argument names a skill. A name that is not a coach skill is an error: the command prints that no coach skill has that name, lists the available coach skills, starts no agent, and exits with status 1. A path outside the skill directories (`../notes`) is not a skill name. An argument that starts with `-` is an error too, also after a skill name: the coach has no flag except `--help` and `-h` as the first argument, so the command names the argument, starts no agent, and exits with status 1. For a transcript file whose name starts with `-`, write `./-notes.txt`. `spekk coach --help` lists the skills it can find. See [Skills](coach-skills.md) for what each built-in skill does and how to add your own.
 
 ### `spekk coach`
 
@@ -599,6 +599,8 @@ spekk observer uninstall-cron     # Remove the crontab entries
 | `--claude-path <path>` | The `claude` binary to run. `install-cron` sets this, because cron has a short `PATH` |
 | `--mcp-config <file>` | Load the MCP servers in `<file>` for this run only, for example a browser that one skill needs. The observer gives `claude` the flag as `--mcp-config=<file>`. A missing value, or a path that is not a file, stops the run before `claude` starts |
 
+A wrong argument is an error: the command names it, starts no agent, and exits with status 1, for a scan and for a skill run, with or without `--headless`. This applies to an unknown flag, to the `--flag=value` form (write `--mcp-config <file>`, not `--mcp-config=<file>`), to `--claude-path` or `--mcp-config` with no value or given twice, and to a second positional argument.
+
 `--interval` is no longer a flag. Passing it is an error that names the replacement, `install-cron --loop-interval`.
 
 The observer detects a change to the code that the specs do not record, and a change to the specs that the code does not implement. A run files one observation. It searches until it finds drift, files it on an `observer/<slug>` branch, and stops. The drift it did not reach is still there tomorrow, so the second finding is the next run's first. Run it again to continue. A run says which areas it did not reach, so a short run does not read as a clean result.
@@ -607,7 +609,7 @@ A scan prints exactly one line that says what the run did: it filed a finding, w
 
 How many observations you receive depends on how often you run it, not on how long a run goes on. Set that with `install-cron`, or with the scheduler you already use.
 
-**Skills.** The observer resolves skills the same way the coach and the builder do: `.spekk/skills/observer/`, then `~/.config/spekk/skills/observer/`, then the skills in the binary. `spekk observer --help` lists them. A first positional argument that is not the name of an observer skill or a subcommand is an error: the command prints that no observer skill has that name, lists the available observer skills, starts no scan, and exits with status 1, also with `--headless` and `--quiet`. Write a subcommand such as `digest` directly after `spekk observer`, before any flag. The built-in skills:
+**Skills.** The observer resolves skills the same way the coach and the builder do: `.spekk/skills/observer/`, then `~/.config/spekk/skills/observer/`, then the skills in the binary. `spekk observer --help` lists them. A first positional argument that is not the name of an observer skill or a subcommand, or that is a path outside the skill directories (`../notes`), is an error: the command prints that no observer skill has that name, lists the available observer skills, starts no scan, and exits with status 1, also with `--headless` and `--quiet`. Write a subcommand such as `digest` directly after `spekk observer`, before any flag. The built-in skills:
 
 | Skill | Description |
 |-------|-------------|
@@ -693,7 +695,7 @@ spekk observer uninstall-cron                            # Remove the entries
 
 Values are space-separated. `--loop-interval=60` is refused. A run files one observation whatever the interval, so this flag sets how many observations arrive, not how thorough a run is. Once a day is a rate a person can keep up with. Shorten it to work through drift faster.
 
-Each entry changes into the project directory, runs the observer with `--headless` and the absolute path of `claude` (found at install time; the command fails with a message when `claude` is not on the `PATH`), and appends output to `.spekk/observer.log` or `.spekk/observer-consolidate.log`. A lock file per skill under `.spekk/` stops two runs of the same skill from overlapping. When the consolidation interval is an hour or longer, the consolidation entry runs at minute 30, not minute 0 (the daily default is `30 0 * * *`). A scan interval of an hour or longer always runs at minute 0, so these two runs do not start together. When the two intervals are equal, consolidation runs 30 minutes after each scan and curates what the scan filed. A sub-hourly interval keeps its `*/N` form with no offset, so when one of the intervals is shorter than an hour, the scan and consolidation can start at the same time. Each line ends with a `# spekk-observer` marker, and `uninstall-cron` removes only lines with that marker.
+Each entry changes into the project directory, runs the observer with `--headless` and the absolute path of `claude` (found at install time; the command fails with a message when `claude` is not on the `PATH`), and appends output to `.spekk/observer.log` or `.spekk/observer-consolidate.log`. A lock file per skill under `.spekk/` stops two runs of the same skill from overlapping. A scan locks `.spekk/observer-loop.lock`, and a skill run locks `.spekk/observer-<id>.lock`, for example `.spekk/observer-consolidate.lock`. When the consolidation interval is an hour or longer, the consolidation entry runs at minute 30, not minute 0 (the daily default is `30 0 * * *`). A scan interval of an hour or longer always runs at minute 0, so these two runs do not start together. When the two intervals are equal, consolidation runs 30 minutes after each scan and curates what the scan filed. A sub-hourly interval keeps its `*/N` form with no offset, so when one of the intervals is shorter than an hour, the scan and consolidation can start at the same time. Each line ends with a `# spekk-observer` marker, and `uninstall-cron` removes only lines with that marker.
 
 ## `spekk loop`
 
