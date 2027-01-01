@@ -24,6 +24,8 @@ A first positional argument that does not resolve as a builder skill is an error
 
 An argument that the shared parser rejects (an unknown flag, `--flag=value`, a string flag with no value or given twice) is an error with status 1 too (`builder-argument-errors-exit`). So is a `--spec` or `--assertion` ID that does not exist, except on a skill run, which ignores both flags (`spec-flag`, `assertion-flag`).
 
+`spekk loop coach` takes no argument. `--help`, `-h` or `help` prints its help, and any other argument is an error with status 1 that starts no agent (`loop-coach-argument-errors-exit`).
+
 A skill run exits with status 0 when its agent exits with status 0, and with status 1 when its agent fails, as `--once` does (`builder-skill-run-exit-status`).
 
 When the builder agent cannot start, `spekk builder` (with or without `--once`) and `spekk loop builder` print the start error and exit with status 1. This covers every start failure, not only a `claude` that is not on PATH. The command does not try the same assertion again, and `spekk loop builder` does not run its commit step.
