@@ -4,6 +4,7 @@ type: underspecified_spec
 severity: medium
 status: open
 created: 2027-01-01T12:00:00Z
+announced: 2027-01-01T20:02:52Z
 affected:
   - cmd/spekk/main.go
   - specs/builder-cli-flags/builder-cli-flags.md
