@@ -3,7 +3,7 @@ id: own-suite-stays-fast
 parent: fast-checks
 created: 2027-01-02T18:13:00Z
 priority: 2
-status: not_started
+status: done
 ---
 
 # The Test Suite of This Repository Stays Below Two Minutes

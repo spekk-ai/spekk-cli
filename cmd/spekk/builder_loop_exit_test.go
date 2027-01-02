@@ -4,12 +4,14 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -1343,19 +1345,31 @@ exit 1
 	}
 }
 
+// builderLoopCLI is the built command that the tests share: each build took
+// about one second, and no test changes the binary. TestMain removes it.
+var builderLoopCLI struct {
+	once sync.Once
+	dir  string
+	err  error
+}
+
 func buildBuilderLoopCLI(t *testing.T) string {
 	t.Helper()
-	root, err := filepath.Abs("../..")
-	if err != nil {
-		t.Fatal(err)
+	c := &builderLoopCLI
+	c.once.Do(func() {
+		if c.dir, c.err = os.MkdirTemp("", "spekk-cli-"); c.err != nil {
+			return
+		}
+		build := exec.Command(filepath.Join(runtime.GOROOT(), "bin", "go"), "build", "-o", filepath.Join(c.dir, "spekk"), "./cmd/spekk")
+		build.Dir = filepath.Join("..", "..")
+		if out, err := build.CombinedOutput(); err != nil {
+			c.err = fmt.Errorf("build CLI: %w\n%s", err, out)
+		}
+	})
+	if c.err != nil {
+		t.Fatal(c.err)
 	}
-	bin := filepath.Join(t.TempDir(), "spekk")
-	build := exec.Command(filepath.Join(runtime.GOROOT(), "bin", "go"), "build", "-o", bin, "./cmd/spekk")
-	build.Dir = root
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build CLI: %v\n%s", err, out)
-	}
-	return bin
+	return filepath.Join(c.dir, "spekk")
 }
 
 func interruptWaitingBuilderLoop(bin, dir string, args []string, waitText, path string) (string, error) {
