@@ -8,7 +8,11 @@ import (
 )
 
 // TestMain fails the run when a test changed the developer's real spekk
-// config directory.
+// config directory. It removes the command that the tests share.
 func TestMain(m *testing.M) {
-	os.Exit(testenv.Main(m))
+	code := testenv.Main(m)
+	if dir := builderLoopCLI.dir; dir != "" {
+		os.RemoveAll(dir)
+	}
+	os.Exit(code)
 }

@@ -167,3 +167,44 @@ func TestEmbeddedFS_CoachPropertyTestsSkill(t *testing.T) {
 		}
 	}
 }
+
+// TestShippedPromptsKeepChecksFast verifies that each text that an agent reads
+// while it plans, builds and reviews gives the fast checks rule, and that none
+// orders a full test run for a change (specs/fast-checks).
+func TestShippedPromptsKeepChecksFast(t *testing.T) {
+	const page = "https://spekk-ai.github.io/spekk-cli/fast-checks/"
+	for path, rules := range map[string][]string{
+		"specs/builder-agent/builder.prompt.md": {
+			"VERY IMPORTANT: Keep Checks Fast", "two minutes at most", "the tests that fit the change", "run the wider group", "run apart and block nothing",
+			"red full run is the first task", "commits since the last green run", "security, authorization, data loss and migrations", "Never skip an assertion or raise a time limit", "earn its time",
+		},
+		"specs/builder-skills/review-skill.md": {
+			"what it adds and what it costs", "tests that fit the change", "Run the wider group", "it runs apart", "security, authorization, data loss or a migration", "More than two minutes is a fault",
+		},
+		"specs/install-spekk-dev-loop-skill/spekk-dev-loop-skill.md": {
+			"VERY IMPORTANT: keep checks fast", "two minutes at most", "the wider group", "run apart", "red full run is the first task", "Checks of security, authorization, data loss and migrations",
+		},
+		"specs/coach-agent/coach.prompt.md": {
+			"Important: keep checks fast", "two minutes at most", "runs apart", "Checks of security, authorization, data loss and migrations",
+		},
+	} {
+		data, err := fs.ReadFile(EmbeddedFS, path)
+		if err != nil {
+			t.Fatalf("expected %s in embedded FS: %v", path, err)
+		}
+		content := string(data)
+		for _, want := range append(rules, page) {
+			if !strings.Contains(content, want) {
+				t.Errorf("%s: missing %q", path, want)
+			}
+		}
+		for _, order := range []string{"run all tests", "all tests must pass", "all tests pass", "full test suite passes", "go test ./..."} {
+			if strings.Contains(strings.ToLower(content), order) {
+				t.Errorf("%s: orders a full test run: %q", path, order)
+			}
+		}
+	}
+	if _, err := os.Stat("docs/fast-checks.md"); err != nil {
+		t.Errorf("the prompts link to a page that does not exist: %v", err)
+	}
+}

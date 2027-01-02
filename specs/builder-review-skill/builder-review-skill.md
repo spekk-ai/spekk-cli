@@ -29,7 +29,7 @@ The same file serves the case where independence matters more than context. Issu
 **Lenses, in this order, each with its remedy:**
 
 1. **Each criterion, against the real code.** Re-read every success criterion of every in-scope assertion, and check it against the code as it is, not the summary in memory. For a criterion with non-obvious behavior, trace one concrete input through the code. A criterion that is not met is fixed now. One that cannot be fixed now sets the assertion to `failed`, which is the status the model already has for a confirmed gap.
-2. **Each test earns its place.** A test that would still pass if the behavior it pins were broken tests nothing. A test that restates the implementation, that duplicates another test, or that exercises a mock instead of the real path is deleted. The bar is lean and high value.
+2. **Each test earns its place.** A test that would still pass if the behavior it pins were broken tests nothing. A test that restates the implementation, that duplicates another test, or that exercises a mock instead of the real path is deleted. The bar is lean and high value. Each new test is asked what it adds and what it costs (see `fast-checks`).
 3. **Nothing more than the assertion asked for.** Generality, configuration, and abstraction that no assertion requires are removed. A hunk in the diff that no assertion accounts for is reverted, or the reason it stays is stated.
 4. **Errors are loud.** An error that is dropped, replaced with a default, or caught broadly is a defect.
 5. **The spec tree is sound.** `spekk validate` exits 0, `spekk next` succeeds, no assertion carries a stale lock, and each `**Tests:**` link points to a file that exists.

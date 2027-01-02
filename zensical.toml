@@ -52,6 +52,7 @@ nav = [
   { "Search Specs and Documents" = "source-documents.md" },
   { "Skills" = "coach-skills.md" },
   { "Validation in CI" = "ci.md" },
+  { "Fast Checks" = "fast-checks.md" },
   { "Configuration" = "configuration.md" },
   { "Migration (npm → Go)" = "migration.md" },
   { "Advanced" = [

@@ -23,15 +23,17 @@ The binary is output to the current directory as `spekk`.
 ### Testing
 
 ```bash
-# Run all tests
-go test ./...
-
-# Run a specific package
+# Run the package that you change, while you work
 go test ./internal/parser/ -v
+
+# Run the full suite, one time before the push
+go test ./...
 
 # Run with race detector
 go test -race ./...
 ```
+
+**Important:** the full suite stays below two minutes. A slower suite is a fault to repair by its cause before the next feature, and a new test must earn its time. See [Fast checks](./docs/fast-checks.md).
 
 ## Versioning
 
@@ -67,7 +69,7 @@ Check the [Releases page](https://github.com/spekk-ai/spekk-cli/releases) to con
 
 1. Create a feature branch from `main`
 2. Implement changes using the spec-driven workflow
-3. Run `go test ./...` to verify changes
+3. Run the tests of the packages that you change while you work, and `go test ./...` one time before the push
 4. Create a pull request
 5. After merge, tag and push a release from `main`
 
