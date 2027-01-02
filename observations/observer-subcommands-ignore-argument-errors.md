@@ -4,6 +4,7 @@ type: missing_capability
 severity: medium
 status: open
 created: 2027-01-02T20:00:00Z
+announced: 2027-01-02T20:05:50Z
 affected:
   - cmd/spekk/observer.go
   - specs/observer-agent/assertions/observer-argument-errors-exit.md
