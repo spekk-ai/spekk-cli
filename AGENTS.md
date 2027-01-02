@@ -31,4 +31,7 @@ This CLI tool allows you to run spec-driven development workflows externally:
 ## Development
 
 - `go build ./cmd/spekk` - Build the binary
-- `go test ./...` - Run all tests
+- `go test ./internal/<package>/` - Run the tests of the package that you change
+- `go test ./...` - Run the full suite, one time before the push
+
+**VERY IMPORTANT: keep checks fast.** In an iteration, run the tests of the assertions and the packages that you change, and the wider group when that is not clear. The full suite takes about one minute on two cores. Two minutes is the limit: a slower suite is a fault to repair by its cause before the next feature. See `docs/fast-checks.md`.

@@ -3,7 +3,7 @@ id: prompts-fit-tests-to-the-change
 parent: fast-checks
 created: 2027-01-02T18:11:00Z
 priority: 1
-status: not_started
+status: done
 depends-on: fast-checks-page
 ---
 

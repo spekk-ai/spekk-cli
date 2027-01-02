@@ -188,6 +188,8 @@ graph TD
 1. The coach writes specs from your requirements.
 2. `spekk next` picks the next assertion.
 3. The builder implements it.
-4. The tests validate the implementation.
+4. The tests that fit the change validate the implementation.
 5. The status becomes `done`.
 6. Repeat until every assertion is done.
+
+**Very important:** the loop is only as fast as its check. The check that gates a change takes about two minutes at most, and a longer full suite runs apart and blocks nothing. See [Fast checks](fast-checks.md).

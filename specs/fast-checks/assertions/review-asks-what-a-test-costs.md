@@ -3,7 +3,7 @@ id: review-asks-what-a-test-costs
 parent: fast-checks
 created: 2027-01-02T18:12:00Z
 priority: 1
-status: not_started
+status: done
 depends-on: fast-checks-page
 ---
 

@@ -237,13 +237,15 @@ Review what was just built against the assertions marked `done`. The review fixe
 **Lenses, in order, each with a remedy:**
 
 1. Every success criterion of every in-scope assertion is checked against the real code. An unmet one is fixed, or the assertion is set to `failed`.
-2. Every test earns its place. A test that passes when its behavior is broken, restates the implementation, duplicates another test, or exercises a mock is deleted.
+2. Every test earns its place and its time. A test that passes when its behavior is broken, restates the implementation, duplicates another test, or exercises a mock is deleted. The reviewer asks what each new test adds and what it costs.
 3. Nothing beyond what the assertions ask for. Unrequested generality, configuration, and abstraction are removed. A hunk no assertion accounts for is reverted or explained.
 4. Errors are loud. A dropped, defaulted, or broadly caught error is fixed.
 5. The spec tree is sound: `spekk validate` and `spekk next` succeed, no stale lock, every `**Tests:**` link resolves.
 6. The diff is fit to publish: no secret, no private name, no reference to another repository.
 
-The review writes no observation file. Its output is the fixes in the working tree and a short report in the session: each assertion with a verdict, what was fixed, what was deleted, and what stays open.
+**The check:** before the report, the review runs the tests that fit the change, and the wider group when that is not clear. It does not wait for a full suite that takes more than two minutes. See [Fast checks](fast-checks.md).
+
+The review writes no observation file. Its output is the fixes in the working tree and a short report in the session: the check and its time, each assertion with a verdict, what was fixed, what was deleted, and what stays open.
 
 The `spekk-dev-loop` skill loads this skill in its verify phase.
 

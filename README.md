@@ -51,7 +51,7 @@ spekk validate   # Check the spec tree, exit 1 on a fault
 spekk show -w    # Spec explorer in the browser, with live reload
 ```
 
-**Documentation:** [Getting started](./docs/getting-started.md) · [Concepts](./docs/concepts.md) · [CLI reference](./docs/cli-reference.md) · [Configuration](./docs/configuration.md) · [Skills](./docs/coach-skills.md) · [Validation in CI](./docs/ci.md)
+**Documentation:** [Getting started](./docs/getting-started.md) · [Concepts](./docs/concepts.md) · [CLI reference](./docs/cli-reference.md) · [Configuration](./docs/configuration.md) · [Skills](./docs/coach-skills.md) · [Validation in CI](./docs/ci.md) · [Fast checks](./docs/fast-checks.md)
 
 ## Use Spekk from Your Coding Assistant
 
@@ -343,7 +343,7 @@ spekk builder --confirm      # Ask before each build
 spekk builder --interactive  # Work with the builder in one session
 ```
 
-Each build: the builder gets the next assertion from `spekk next`, reads it, writes tests where they apply, implements the change, runs the tests, runs `spekk validate`, and commits. It repeats until every assertion is done, or exits after one build with `--once`.
+Each build: the builder gets the next assertion from `spekk next`, reads it, writes tests where they apply, implements the change, runs the tests that fit the change, runs `spekk validate`, and commits. It repeats until every assertion is done, or exits after one build with `--once`.
 
 #### Coach
 
@@ -415,7 +415,7 @@ Spec-driven development means:
 
 1. Write the specs first: what must be true.
 2. Let AI agents implement them: how to make it true.
-3. Validate with tests: prove it is true.
+3. Validate with tests: prove it is true. Keep the check [fast](./docs/fast-checks.md): about two minutes at most.
 4. Iterate: keep the specs current.
 
 The specs are the source of truth. The code implements the specs. The tests prove the specs are satisfied.

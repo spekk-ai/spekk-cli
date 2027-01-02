@@ -3,7 +3,7 @@ id: fast-checks-page
 parent: fast-checks
 created: 2027-01-02T18:10:00Z
 priority: 1
-status: not_started
+status: done
 ---
 
 # One Docs Page Holds the Full Text of the Fast Checks Rule

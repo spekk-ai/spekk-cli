@@ -88,3 +88,7 @@ Raise it on purpose, and do not leave it behind. A pin left behind means that th
 Warnings do not fail the check. A repository that adopts spekk usually has some, and a failure on them on the first day teaches people to ignore the result.
 
 The invariants are listed under [`spekk validate`](cli-reference.md#spekk-validate).
+
+## The tests in CI
+
+**Very important:** the tests that gate a pull request take about two minutes at most. Put a longer full suite in a job of its own, on a schedule or after the merge, and do not make it a required check. [Fast checks](fast-checks.md) has the rule and an example workflow.

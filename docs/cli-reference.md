@@ -508,7 +508,7 @@ spekk builder review                 # Review what was built, in a fresh session
 The builder needs the `claude` command on your `PATH`. Each build runs `claude --dangerously-skip-permissions` with the builder prompt and the assertion. Each loop iteration:
 
 1. Runs `spekk next`, with your `--spec` or `--assertion` filter, to get the assertion.
-2. Launches Claude Code with the builder prompt. The agent reads the assertion, writes tests where they apply, implements the change, runs the tests, runs `spekk validate`, and commits.
+2. Launches Claude Code with the builder prompt. The agent reads the assertion, writes tests where they apply, implements the change, runs the tests that fit the change, runs `spekk validate`, and commits.
 3. Waits one second and repeats, until `spekk next` reports nothing ready. It then waits five seconds and asks again.
 
 With `--once` or `--assertion`, the exit code is 0 when the build succeeded and 1 when it did not. With `--interactive`, it is 0 when Claude Code exits with status 0, and 1 when Claude Code fails.
@@ -526,6 +526,10 @@ A skill name as the first positional argument launches one Claude Code session w
     - Delete tests that add nothing
     - No tests for trivial code
     - Prefer an integration test to a unit test where it fits
+
+!!! warning "Keep checks fast"
+
+    The builder runs the tests that fit the change, and the check that gates a change takes about two minutes at most. A longer full suite runs apart and blocks nothing. See [Fast checks](fast-checks.md).
 
 ## `spekk coach`
 

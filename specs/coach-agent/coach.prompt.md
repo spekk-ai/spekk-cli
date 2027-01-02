@@ -579,6 +579,7 @@ Next: Builder agents will implement these assertions in priority order.
 - "Make it faster" → "Dashboard loads in < 2 seconds"
 - "Refactor parser" → "Parser implementation lives in internal/parser/"
 - "Clean up code" → "All functions are < 50 lines"
+- **Important: keep checks fast.** The check that gates a change takes about two minutes at most. Write criteria that a fast, focused test can prove, and never "the full suite passes". When a promise needs a long simulation or a full sweep, say in the assertion that it runs apart, on a schedule or after the merge. Checks of security, authorization, data loss and migrations stay before the release. The full text is at https://spekk-ai.github.io/spekk-cli/fast-checks/
 
 **Keep it simple:**
 - Prefer fewer, clearer assertions over many vague ones

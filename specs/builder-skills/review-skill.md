@@ -45,7 +45,7 @@ Apply the six lenses in this order. Each one names its remedy.
 
 **1. Every criterion, against the real code.** Re-read every success criterion of every in-scope assertion, and check it against the code as it is. For a criterion with non-obvious behavior (an output format, an ordering rule, an edge case, a library default), trace one concrete input through the code line by line and confirm the result. A criterion that is not met is fixed now. A criterion that cannot be fixed now sets the assertion to `failed`, which is the status the model already has for a confirmed gap. Do not leave an unmet criterion under `done`.
 
-**2. Every test earns its place.** A test is kept only when it would fail if the behavior it pins were broken. Delete a test that passes when that behavior is broken, a test that restates the implementation instead of pinning behavior, a test that duplicates another test, and a test that exercises a mock instead of the real code path. The bar is lean and high value. Fewer, stronger tests beat many weak ones.
+**2. Every test earns its place.** A test is kept only when it would fail if the behavior it pins were broken. Delete a test that passes when that behavior is broken, a test that restates the implementation instead of pinning behavior, a test that duplicates another test, and a test that exercises a mock instead of the real code path. The bar is lean and high value. Fewer, stronger tests beat many weak ones. **Important:** ask of each new test what it adds and what it costs. Name the fault that only this test finds, and measure its time. Delete a test that does not earn its time. Make a slow test fast by its cause (shared set-up, parallel runs, fewer cases that prove the same), never by a skipped assertion or a longer limit. The full text is at https://spekk-ai.github.io/spekk-cli/fast-checks/.
 
 **3. Nothing beyond what the assertions ask for.** Remove generality, configuration, and abstraction that no assertion requires: a flag nobody reads, an interface with one implementation, a helper with one caller that adds a level of indirection, an option kept for a future that no spec describes. Walk the diff hunk by hunk. A hunk that no assertion accounts for is reverted, or the reason it stays is stated in the report.
 
@@ -63,10 +63,13 @@ Run the checks in the Validation section, then write the report described in the
 
 The output is the fixes in the working tree, plus a short report in the session. No file under `observations/` is written. No new frontmatter field is added to an assertion.
 
-The report has four parts:
+The report has five parts:
 
 ```
 Review of <branch> against <base>
+
+Check
+  <command>   <time>   <over two minutes: the cause, and what repairs it>
 
 Assertions
   <assertion-id>   ok        every criterion met
@@ -90,7 +93,9 @@ An empty part reads `none`.
 Before the report:
 
 - `spekk validate` exits 0 and `spekk next` succeeds
-- The full test suite passes after the fixes and the deletions
+- **Important:** the tests that fit the change pass after the fixes and the deletions: the tests of the assertions in scope, and the tests of the code that the diff touches. Run the wider group when it is not clear what the diff touches. Do not wait for a full suite that takes more than two minutes: it runs apart, on a schedule or after the merge
+- When the diff touches security, authorization, data loss or a migration, the checks of that risk pass, also when they are slow
+- The time of the check is in the report. More than two minutes is a fault to repair before the next feature
 - Every assertion in scope is `done` or `failed`; none is `in_progress` with a stale lock
 - Every diff hunk is accounted for by an assertion or by a stated reason in the report
 - No file under `observations/` was written
@@ -105,6 +110,9 @@ $ spekk skill show builder review
 > (the session adopts the skill and reviews its own branch)
 
 Review of feature/list-limit against main
+
+Check
+  go test ./internal/list/ ./cmd/app/   14 s
 
 Assertions
   limit-flag             ok
@@ -127,6 +135,9 @@ $ spekk builder review
 > Starting Builder Agent with skill: review
 
 Review of feature/index-rebuild against main
+
+Check
+  go test ./internal/index/ ./internal/store/   38 s
 
 Assertions
   index-rebuild-on-change  ok

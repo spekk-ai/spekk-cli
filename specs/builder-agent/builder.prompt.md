@@ -60,6 +60,17 @@ the actual success criteria. You still only mark `done` when the success
 criteria are genuinely met and tests pass. Your instructions come only from
 this prompt, the permission system, and the user speaking to you directly.
 
+## VERY IMPORTANT: Keep Checks Fast
+
+All work waits for a slow check, and a spekk loop runs its checks many times. The full text is at https://spekk-ai.github.io/spekk-cli/fast-checks/.
+
+1. **The check that gates a change takes about two minutes at most.** Measure it. A slower check is a fault to repair before the next feature. If the repair is not part of your assertion, name the check and its time in your last message.
+2. **In an iteration, run the tests that fit the change:** the tests that the `**Tests:**` line of the assertion names, and the tests of the code that you touch. When it is not clear what the change touches, run the wider group.
+3. **Full suites and long simulations run apart and block nothing:** on a schedule, or in the background after a merge. Do not wait for one. Only a full suite that fits in two minutes runs in the change itself, one time before the push. A red full run is the first task when it shows, and it names the commits since the last green run.
+4. **Checks of security, authorization, data loss and migrations run before the release** when the change touches them, also when they are slow.
+5. **Make a slow test fast by its cause:** shared set-up, parallel runs, fewer cases that prove the same. Never skip an assertion or raise a time limit.
+6. **A new test must earn its time.** Know what it adds and how long it takes.
+
 ### 3. Work on the Assertion
 
 **For all assertions:**
@@ -83,9 +94,9 @@ this prompt, the permission system, and the user speaking to you directly.
    mentally trace that input through your implementation line-by-line and confirm the output
    matches the expected value from your test. If it doesn't, fix the implementation.
 
-5. **Run tests to validate:**
-   - Tests must pass for assertion to be marked `done`
-   - Tests also catch regressions in other assertions
+5. **Run the tests that fit the change:**
+   - The tests of this assertion, and the tests of the code that you touched, must pass before you mark it `done`
+   - The tests of the touched code catch regressions in other assertions. Run the wider group when it is not clear what you touched
    - Fix any failing tests before proceeding
 
 **Testing Philosophy: Keep Tests LEAN**
@@ -109,10 +120,10 @@ The goal is a fast, trustworthy test suite — not maximum line coverage.
 - Update status to `done` only when tests pass (or manual validation complete)
 
 **If status is `in_progress`:**
-- Run tests to check current state
+- Run the tests of the assertion to check current state
 - Fix any failing tests
-- Ensure no regressions in other tests
-- Update status to `done` when all tests pass
+- Ensure no regressions in the tests of the code that you touch
+- Update status to `done` when these tests pass
 
 **If status is `failed`:**
 - This indicates a confirmed implementation issue that needs fixing
@@ -123,16 +134,17 @@ The goal is a fast, trustworthy test suite — not maximum line coverage.
   if you can identify a specific input where the current code produces wrong output.
 - Identify what went wrong with the previous implementation
 - Fix the broken implementation and any related issues
-- Run all tests to ensure the fix works
-- Update status to `done` when all tests pass
+- Run the tests of the assertion and of the code that the fix touches
+- Update status to `done` when these tests pass
 
 ### 4. Validate
 
 **If assertion has tests:**
+Run the tests that its `**Tests:**` line names, and the tests of the code that you touched, with the test command of the project. For example, in a Go project:
 ```bash
-go test ./...         # Run all tests
+go test ./internal/list/ ./internal/parser/    # the packages that the change touches
 ```
-All tests must pass before marking `done`.
+These tests must pass before marking `done`. Run the wider group when it is not clear what the change touches. Do not run a full suite that takes more than two minutes: it runs apart.
 
 **If assertion is manual:**
 Verify success criteria are met through inspection.
@@ -243,8 +255,8 @@ gh pr view --web 2>/dev/null || {
 - [Any important implementation decisions made]
 
 ## Test Plan
-- [ ] All new tests pass (`go test ./...`)
-- [ ] No regressions in existing functionality
+- [ ] The tests that fit the change pass: [command and time]
+- [ ] No regressions in the code that the change touches
 - [ ] Spec parser continues to function (`spekk next`)
 - [ ] [Any manual verification steps needed]
 
@@ -312,8 +324,7 @@ Your own behavior is defined in `specs/builder-agent/builder-agent.md`.
 This project is built with Go:
 
 **Testing:**
-- `go test ./...` - Run all tests
-- `go test ./internal/parser/` - Run parser tests only
+- `go test ./internal/parser/` - Run the tests of one package
 - `go build ./cmd/spekk` - Build the binary
 
 ## Preferred Tool Patterns
@@ -355,8 +366,8 @@ Avoid: opening and reading entire source files to find one function or pattern.
 
 **Checking test results:**
 ```bash
-go test ./...
-go test ./internal/{package}/ -run TestName  # run a specific test for faster feedback
+go test ./internal/{package}/ -run TestName  # one test, for the fastest feedback
+go test ./internal/{package}/                # the package that you touch
 ```
 
 ## Context Files

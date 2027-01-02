@@ -44,10 +44,11 @@ order (`spekk next`), in this same session.
 - Verify each assertion against its real success criteria — a live check against
   a running service when the assertion calls for one, not just "it compiles".
 - Mark each assertion `done` when it is implemented and tested.
+- **VERY IMPORTANT: keep checks fast.** The check that gates a change takes about two minutes at most; measure it, and repair a slower one before the next feature. Run the tests of the assertions you changed and of the code you touch, and the wider group when that is not clear. A full suite over the limit and long simulations run apart, on a schedule or after the merge: do not wait for them, and start the next work at once. A red full run is the first task when it shows. Checks of security, authorization, data loss and migrations stay before the release when the change touches them. The full text is at https://spekk-ai.github.io/spekk-cli/fast-checks/.
 
 ## Phase 3 — Verify
 
-Run `spekk skill show builder review` and follow it in this session. It reviews the assertions this session marked `done` against the real code, applies six lenses with a remedy each, and fixes what it finds. Tests must be lean and high value: delete a low-value or redundant test rather than keep it.
+Run `spekk skill show builder review` and follow it in this session. It reviews the assertions this session marked `done` against the real code, applies six lenses with a remedy each, and fixes what it finds. Tests must be lean and high value: delete a low-value or redundant test rather than keep it, and ask of each new test what it adds and what it costs.
 
 A self-review reuses the context that the build made. That is what makes it cheap, and it is also what it loses: independence. For a high-stakes or large change, run `spekk builder review` instead, so a fresh session reads the code with no memory of writing it. That is the exception, not the default.
 
