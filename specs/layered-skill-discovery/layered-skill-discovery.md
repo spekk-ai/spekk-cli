@@ -50,7 +50,7 @@ When a skill resolves, its full markdown content is inlined into the activation 
 
 ## All Agents Support Skills
 
-- **Coach:** `spekk coach <skill>` (the first argument is the skill name; the coach has no flag except `--help` and `-h`, and another flag is an error)
+- **Coach:** `spekk coach <skill>` (the first argument is the skill name; the coach has no flag except `--help` and `-h`, and another flag is an error. The meeting skill takes one transcript argument under each of its names, and any other extra argument is an error: `coach-extra-argument-exits`)
 - **Builder:** `spekk builder <skill> [flags]` (first positional arg is the skill name; a name that does not resolve is an error)
 - **Observer:** `spekk observer <skill> [flags]` (added via `observer-skill-discovery` spec; package directory is `specs/observer-skills/`)
 
